@@ -130,7 +130,7 @@ const ORD = {
 };
 const ENTITY = {
   products: { name: '商品', required: { name: '商品名称' },
-    fields: { sku: ['s', '商品编码'], barcode: ['s', '条码'], name: ['s', '商品名称'], spec: ['s'], brand: ['s', '品牌'], category: ['s'], unit: ['s'], buyUnit: ['s', '默认采购单位'], saleUnit: ['s', '默认销售单位'], cost: ['n', '成本价'], buyPrice: ['n', '进货价'], price: ['n', '销售价'], wholesale: ['n', '批发价'], vipPrice: ['n', '大客户价'], stock: ['n', '期初库存'], safety: ['n', '安全库存'],
+    fields: { sku: ['s', '商品编码'], barcode: ['s', '条码'], name: ['s', '商品名称'], spec: ['s'], brand: ['s', '品牌'], category: ['s'], unit: ['s'], buyUnit: ['s', '默认采购单位'], saleUnit: ['s', '默认销售单位'], cost: ['n', '成本价'], buyPrice: ['n', '进货价'], price: ['n', '销售价'], wholesale: ['n', '批发价'], vipPrice: ['n', '大客户价'], stock: ['n', '期初库存'], safety: ['n', '安全库存'], maxStock: ['n', '最高库存'],
       batch: ['b'], serial: ['b'], dec: ['b'], shelfDays: ['n', '保质期天数'], weight: ['w', '重量'], size: ['z'], remark: ['s'],
       regNo: ['s', '注册证号 / 备案号'], regHolder: ['s', '注册人 / 备案人'], manufacturer: ['s', '生产厂家'], prodLicense: ['s', '生产许可证号'], regExp: ['s', '注册证有效期'], firstStatus: ['s', '首营状态'] } },
   customers: { name: '客户', required: { name: '客户名称' },
@@ -805,6 +805,7 @@ function saveEntity(ctx, col, id) {
       r.stock = rec ? rec.stock : Math.round(r.stock || 0);
       r.wh = rec ? rec.wh : undefined;
       r.safety = Math.round(r.safety || 0);
+      r.maxStock = Math.round(r.maxStock || 0);
       r.shelfDays = Math.round(r.shelfDays || 0);
       if (r.regExp && !isDate(r.regExp)) fail('注册证有效期格式应为 YYYY-MM-DD');
       if (rec && rec.stock !== 0) r.cost = rec.cost;  // 有库存时成本由成本口径自动计算

@@ -1664,8 +1664,15 @@ html.mobile .zhj-rpt-ring canvas{display:block;width:240px!important;height:240p
 html.mobile .zhj-rpt-ring .cen{
   position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);
   width:118px;height:118px;border-radius:50%;background:#fff;
-  box-shadow:0 0 0 13px rgba(49,191,207,.22);
+  /* 照智慧记图 2：内圈是一道细灰环，不是粗彩环 */
+  box-shadow:0 0 0 6px #eef1f4;
   display:flex;flex-direction:column;align-items:center;justify-content:center;pointer-events:none;
+}
+/* 内圈底部的小尖角指针（指向当前选中扇区，和智慧记一致） */
+html.mobile .zhj-rpt-ring .cen::after{
+  content:'';position:absolute;left:50%;bottom:-11px;transform:translateX(-50%);
+  width:0;height:0;border-left:9px solid transparent;border-right:9px solid transparent;
+  border-top:12px solid #eef1f4;
 }
 html.mobile .zhj-rpt-ring .cen .t{font-size:13px;color:#333;line-height:1.35;max-width:96px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:center}
 html.mobile .zhj-rpt-ring .cen .v{font-size:13px;color:#9aa3ad;margin-top:5px}
@@ -1886,6 +1893,187 @@ html.mobile .zhj-rank-more{
   text-align:center;border:1px solid var(--zhj);border-radius:17px;
   color:var(--zhj);font-size:14px;background:#fff;box-sizing:border-box;
 }
+/* ===== 库存统计（照智慧记图 2）：单行 = 空心小圈 + 名称 · 数量 · 金额 ===== */
+html.mobile .zhj-rank-item.stock{
+  display:flex;align-items:center;gap:12px;padding:20px 16px;border-bottom:1px solid #f0f3f6;
+}
+html.mobile .zhj-rank-item.stock .dot{
+  position:static;inset:auto;flex:none;display:inline-block;min-width:0;
+  width:28px;height:28px;padding:0;font-size:0;line-height:0;border-radius:50%;
+  background:#fff;border:3px solid currentColor;box-sizing:border-box;
+}
+/* 名称占满剩余空间，受理时省略（不再被数量/金额挤掉） */
+html.mobile .zhj-rank-item.stock .body2{flex:1 1 auto;min-width:0}
+html.mobile .zhj-rank-item.stock .nm{
+  font-size:17px;color:#222;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+}
+/* 数量与金额固定宽度，不参与压缩；字号略降给名称让位 */
+html.mobile .zhj-rank-item.stock .qtyc-stock{
+  flex:0 0 auto;font-size:13.5px;color:#9aa3ad;white-space:nowrap;max-width:88px;
+  overflow:hidden;text-overflow:ellipsis;text-align:right;
+}
+html.mobile .zhj-rank-item.stock .amt{
+  flex:0 0 auto;font-size:15px;color:#333;font-weight:400;white-space:nowrap;
+  min-width:82px;text-align:right;
+}
+html.mobile .zhj-rank-item.stock.sel{background:#f6fcfd}
+/* ===== 库存预警（照智慧记）：三 tab + 卡片列表 ===== */
+html.mobile .zhj-warn-tabs{
+  display:flex;background:#fff;border-bottom:1px solid #eef1f5;
+}
+html.mobile .zhj-warn-tabs b{
+  flex:1;min-width:0;padding:12px 0 10px;text-align:center;font-weight:400;
+  position:relative;display:flex;flex-direction:column;align-items:center;gap:3px;
+}
+html.mobile .zhj-warn-tabs b::after{
+  content:'';position:absolute;left:50%;transform:translateX(-50%);bottom:0;
+  width:56px;height:3px;border-radius:2px;background:transparent;
+}
+html.mobile .zhj-warn-tabs b.on::after{background:var(--wc, var(--zhj))}
+html.mobile .zhj-warn-tabs b > span,html.mobile .zhj-warn-tabs b{
+  font-size:15px;color:#5c636b;
+}
+html.mobile .zhj-warn-tabs b.on{color:var(--wc, var(--zhj))}
+html.mobile .zhj-warn-tabs b em{
+  font-style:normal;font-size:16px;font-weight:500;line-height:1.2;
+}
+html.mobile .zhj-warn-list{background:#f2f4f8;padding:8px 0 4px}
+html.mobile .zhj-warn-row{
+  display:flex;gap:12px;align-items:flex-start;background:#fff;
+  padding:14px 16px;margin-bottom:1px;
+}
+html.mobile .zhj-warn-row .thumb{
+  width:58px;height:58px;border-radius:8px;background:#f5f7fa;border:1px solid #e8ecf1;
+  flex:none;display:flex;align-items:center;justify-content:center;overflow:hidden;
+}
+html.mobile .zhj-warn-row .thumb img,
+html.mobile .zhj-warn-row .thumb .pimg{width:100%;height:100%;object-fit:cover;display:block}
+html.mobile .zhj-warn-row .thumb svg{width:26px;height:26px;stroke:#c8cdd4;fill:none;stroke-width:1.4}
+html.mobile .zhj-warn-row .wb{flex:1;min-width:0}
+html.mobile .zhj-warn-row .wnm{
+  font-size:16px;color:#222;line-height:1.35;margin-bottom:6px;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+}
+/* 断货小标签 */
+html.mobile .zhj-warn-row .wnm-tag{
+  display:inline-block;font-style:normal;font-size:11px;line-height:1;
+  padding:3px 6px;margin-left:6px;border-radius:3px;
+  background:#fdecec;color:#e04b48;vertical-align:middle;
+}
+html.mobile .zhj-warn-row .wgrid{
+  display:grid;grid-template-columns:auto 1fr auto 1fr;
+  column-gap:4px;row-gap:4px;font-size:13.5px;
+}
+html.mobile .zhj-warn-row .wgrid .k{color:#8e959e;white-space:nowrap}
+html.mobile .zhj-warn-row .wgrid .v{color:#5c636b;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+html.mobile .zhj-warn-row .wgrid .k.r,
+html.mobile .zhj-warn-row .wgrid .v.r{text-align:right}
+/* ===== 应收/应付欠款（照智慧记）：期初结存/期末合计 + 三格合计 + 客户卡片 ===== */
+html.mobile .zhj-rc-head{
+  display:flex;justify-content:space-between;align-items:center;
+  background:#fff;padding:14px 16px;border-bottom:1px solid #eef1f5;
+  font-size:14px;color:#8e959e;
+}
+html.mobile .zhj-rc-head b{font-size:15.5px;color:var(--zhj);font-weight:400}
+html.mobile .zhj-rc-sum{
+  display:flex;background:#fff;border-bottom:8px solid #eef2f6;
+}
+html.mobile .zhj-rc-sum>div{
+  flex:1;min-width:0;padding:11px 4px 12px;text-align:center;position:relative;
+}
+html.mobile .zhj-rc-sum>div:not(:last-child)::after{
+  content:'';position:absolute;right:0;top:11px;bottom:11px;width:1px;background:#eef1f5;
+}
+html.mobile .zhj-rc-sum label{display:block;font-size:12.5px;color:#8e959e;margin-bottom:5px;white-space:nowrap}
+html.mobile .zhj-rc-sum b{
+  display:block;font-size:14px;color:var(--zhj);font-weight:400;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;letter-spacing:-.2px;
+}
+html.mobile .zhj-rc-list{background:#f2f4f8;padding:10px 0 4px}
+html.mobile .zhj-rc-card{
+  background:#fff;border-radius:10px;margin:0 12px 10px;padding:14px 16px;
+}
+html.mobile .zhj-rc-card .rc-nm{
+  font-size:16.5px;color:#222;margin-bottom:8px;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+}
+html.mobile .zhj-rc-card .rc-grid{
+  display:grid;grid-template-columns:auto 1fr auto 1fr;
+  column-gap:6px;row-gap:5px;font-size:13.5px;
+}
+html.mobile .zhj-rc-card .rc-grid .k{color:#8e959e;white-space:nowrap}
+html.mobile .zhj-rc-card .rc-grid .v{color:#5c636b;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+html.mobile .zhj-rc-card .rc-grid .k.r,
+html.mobile .zhj-rc-card .rc-grid .v.r{text-align:right}
+html.mobile .zhj-rc-card .rc-grid .v.strong{color:#333}
+/* 应收明细页（图 2）：客户名 + 期间，按日期分组 */
+html.mobile .zhj-rc-dhead{
+  background:#fff;text-align:center;padding:16px 16px 12px;
+  font-size:17px;color:#222;
+}
+html.mobile .zhj-rc-dhead span{
+  font-size:13.5px;color:#9aa3ad;margin-left:8px;
+}
+html.mobile .zhj-rc-date{
+  padding:12px 20px 6px;font-size:13px;color:#9aa3ad;position:relative;
+}
+html.mobile .zhj-rc-date::before{
+  content:'';position:absolute;left:10px;top:17px;width:5px;height:5px;
+  border-radius:50%;background:#d5dae0;
+}
+html.mobile .zhj-rc-card.flat{margin:0 12px 8px;border-radius:10px}
+html.mobile .zhj-rc-card .rc-nm.small{
+  font-size:15.5px;display:flex;align-items:center;justify-content:space-between;gap:8px;
+}
+html.mobile .zhj-rc-card .rc-type{
+  font-size:12.5px;color:#9aa3ad;font-weight:400;flex:none;
+}
+/* ===== 库存统计「查看更多」（照智慧记图 3/图 4）=====
+   顶部四格合计条 + 每行：缩略图 / 名称 / 期初·进货·出货·期末 */
+html.mobile .zhj-stk-sum{
+  display:flex;background:#fff;border-bottom:1px solid #eef1f5;
+}
+html.mobile .zhj-stk-sum>div{
+  flex:1;min-width:0;padding:12px 4px 11px;text-align:center;position:relative;
+}
+html.mobile .zhj-stk-sum>div:not(:last-child)::after{
+  content:'';position:absolute;right:0;top:12px;bottom:12px;width:1px;background:#eef1f5;
+}
+html.mobile .zhj-stk-sum label{
+  display:block;font-size:12.5px;color:#8e959e;margin-bottom:5px;white-space:nowrap;
+}
+html.mobile .zhj-stk-sum b{
+  display:block;font-size:13.5px;color:var(--zhj);font-weight:400;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  letter-spacing:-.2px;
+}
+/* 金额位数多时（百万级）用更小字号，避免被省略号截断 */
+html.mobile .zhj-stk-sum b.long{font-size:11.5px;letter-spacing:-.4px}
+html.mobile .zhj-stk-list{background:#f2f4f8;padding:8px 0 4px}
+html.mobile .zhj-stk-row{
+  display:flex;gap:12px;align-items:flex-start;background:#fff;
+  padding:12px 14px;margin-bottom:8px;
+}
+html.mobile .zhj-stk-row .thumb{
+  width:56px;height:56px;border-radius:6px;background:#f5f7fa;border:1px solid #e8ecf1;
+  flex:none;display:flex;align-items:center;justify-content:center;overflow:hidden;
+}
+html.mobile .zhj-stk-row .thumb img,
+html.mobile .zhj-stk-row .thumb .pimg{width:100%;height:100%;object-fit:cover;display:block}
+html.mobile .zhj-stk-row .thumb svg{width:24px;height:24px;stroke:#c8cdd4;fill:none;stroke-width:1.4}
+html.mobile .zhj-stk-row .stk-body{flex:1;min-width:0}
+html.mobile .zhj-stk-row .stk-nm{
+  font-size:16px;color:#222;line-height:1.35;margin-bottom:6px;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+}
+html.mobile .zhj-stk-row .stk-grid{
+  display:grid;grid-template-columns:auto 1fr auto 1fr;
+  column-gap:6px;row-gap:5px;font-size:13.5px;
+}
+html.mobile .zhj-stk-row .stk-grid .k{color:#9aa3ad;white-space:nowrap}
+html.mobile .zhj-stk-row .stk-grid .v{color:#5c636b;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+html.mobile .zhj-stk-row .stk-grid .k.r,
+html.mobile .zhj-stk-row .stk-grid .v.r{text-align:right}
 /* ===== 手机端「商品分类 / 单位」管理页（照智慧记，从选货品页齿轮进入） ===== */
 html.mobile .zhj-mg{background:#f5f7fa;min-height:100vh;padding-bottom:calc(96px + env(safe-area-inset-bottom,0))}
 /* 注意：全局 .tabs 是卡片式（gap/padding/border/radius/width:fit-content），
@@ -3629,8 +3817,8 @@ const HOME_CELL_DEFS = {
   pay:             {l:'收付款',  ic:'recvpay',  t:'blue',   go:'pays'},
   expenses:        {l:'日常收支', ic:'calyen',  t:'red',    act:'zhjGoCashier'},
   statement:       {l:'对账',    ic:'checkdoc', t:'teal',   go:'statement'},
-  flow:            {l:'资金流水', ic:'flow',    t:'green',  go:'accounts'},
-  accounts:        {l:'账户',    ic:'wallet',   t:'green',  go:'accounts'},
+  flow:            {l:'资金流水', ic:'flow',    t:'green',  go:'finance'},
+  accounts:        {l:'账户',    ic:'wallet',   t:'green',  act:'zhjAccountsPage'},
   reports:         {l:'报表',    ic:'chart',    t:'purple', go:'reports'},
   reportCustomer:  {l:'客户贡献', ic:'users',   t:'pink',   go:'reportCustomer'},
   reportPeople:    {l:'人员业绩', ic:'id',      t:'teal',   go:'reportPeople'},
@@ -3821,8 +4009,16 @@ function goMore(id) {
     serial: () => { go('inventory'); setTimeout(() => { const t = document.querySelector('[data-act="invTab"][data-id="serials"]'); if (t) t.click(); }, 120); },
     replenish: () => { go('inventory'); setTimeout(() => { const t = document.querySelector('[data-act="invTab"][data-id="replenish"]'); if (t) t.click(); }, 120); },
     summary: () => { go('inventory'); setTimeout(() => { const t = document.querySelector('[data-act="invTab"][data-id="summary"]'); if (t) t.click(); }, 120); },
-    reportCustomer: () => { go('reports'); setTimeout(() => { ui.rptTab = 'customers'; render(); }, 120); },
-    reportPeople: () => { go('reports'); setTimeout(() => { ui.rptTab = 'people'; render(); }, 120); },
+    // 客户贡献 → 报表页「销售统计」按客户看（手机端没有电脑版那种贡献表）
+    reportCustomer: () => {
+      ui.rptM = { type: 'saleStat', range: 'month', mk: monthKey(today()), more: false };
+      go('reports');
+    },
+    // 人员业绩 → 报表页「营业员统计」
+    reportPeople: () => {
+      ui.rptM = { type: 'staff', range: 'month', mk: monthKey(today()), more: false };
+      go('reports');
+    },
     // 销售退货 / 采购退货：进明细页对应侧栏，并选中「退货单」tab
     salesReturns: () => jumpToDetail('sales', 'salesReturn'),
     purchaseReturns: () => jumpToDetail('purchase', 'purchaseReturn'),
@@ -3893,8 +4089,8 @@ function pageDashboard() {
         <div class="zhj-hero-big">${ui.hideMoney ? '****' : (+todayS).toLocaleString('zh-CN',{minimumFractionDigits:2,maximumFractionDigits:2})}</div>
         <div class="zhj-hero-row">
           <div class="zhj-hero-cell" data-act="zhjSalesStat"><label>本月销售额</label><b>${ui.hideMoney ? '****' : (+curS).toLocaleString('zh-CN',{minimumFractionDigits:2,maximumFractionDigits:2})}</b></div>
-          <div class="zhj-hero-cell"><label>本月利润</label><b>${ui.hideMoney ? '****' : (+curP).toLocaleString('zh-CN',{minimumFractionDigits:2,maximumFractionDigits:2})}</b></div>
-          <div class="zhj-hero-cell"><label>库存数量</label><b>${ui.hideMoney ? '****' : (+stockQty).toLocaleString('zh-CN',{maximumFractionDigits:0})}</b></div>
+          <div class="zhj-hero-cell" data-act="zhjProfitStat"><label>本月利润</label><b>${ui.hideMoney ? '****' : (+curP).toLocaleString('zh-CN',{minimumFractionDigits:2,maximumFractionDigits:2})}</b></div>
+          <div class="zhj-hero-cell" data-act="zhjStockStat"><label>库存数量</label><b>${ui.hideMoney ? '****' : (+stockQty).toLocaleString('zh-CN',{maximumFractionDigits:0})}</b></div>
         </div>
       </div>
       ${notices.length ? `<div class="zhj-notice">
@@ -11827,8 +12023,21 @@ const RPT_TYPES = [
   ['stockWarn', '库存预警', '进销存报表'], ['recv', '应收欠款', '进销存报表'], ['pay', '应付欠款', '进销存报表'],
 ];
 function zhjRptShift(mk, n) {
-  const p = String(mk).split('-'), y = +p[0], m = +p[1];
-  const d = new Date(y, m - 1 + n, 1);
+  // mk 可能是 'YYYY-MM'，也可能是对象 {from,to}（自定义区间）或年份 'YYYY'。
+  // 以前直接 String(mk).split('-')，对象会得到 '[object Object]' → NaN → 算出 2027 这种鬼月份。
+  const s = (mk && typeof mk === 'object') ? (mk.from || '') : String(mk || '');
+  const m = s.match(/^(\d{4})-(\d{2})/);
+  let y, mo;
+  if (m) { y = +m[1]; mo = +m[2] + n; }              // 'YYYY-MM'：月份加偏移
+  else {
+    const yOnly = s.match(/^(\d{4})$/);
+    if (yOnly) { y = +yOnly[1]; mo = 1 + n; }        // 年份模式：从 1 月推
+    else {
+      const t = new Date();
+      y = t.getFullYear(); mo = t.getMonth() + 1 + n; // 兜底：从当月推
+    }
+  }
+  const d = new Date(y, mo - 1, 1);
   return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
 }
 // 报表时间范围：今日 / 本周 / 本月 / 本年 / 自定义 / 全部（照智慧记右上角漏斗）
@@ -11846,6 +12055,31 @@ function zhjRptMatch(range, val, date) {
   if (range === 'week') { const w = zhjRptWeek(); return d >= w.from && d <= w.to; }
   if (range === 'custom') { const c = val || {}; return (!c.from || d >= c.from) && (!c.to || d <= c.to); }
   return true;   // all
+}
+/**
+ * 把「时间范围 + 月份/年份/自定义」换算成 {from, to} 两个日期字符串。
+ * 返回空串表示该端不限（比如「全部」）。
+ * 库存统计的期初/进货/出货/期末要用它圈定流水范围。
+ */
+function rptRangeBounds(range, val) {
+  const t = today();
+  if (range === 'today') return { from: t, to: t };
+  if (range === 'week') { const w = zhjRptWeek(); return { from: w.from, to: w.to }; }
+  if (range === 'year') {
+    const y = String(val || t).slice(0, 4);
+    return { from: y + '-01-01', to: y + '-12-31' };
+  }
+  if (range === 'month') {
+    const mk = String(val || monthKey(t));
+    const [y, m] = mk.split('-').map(Number);
+    const last = new Date(y, m, 0).getDate();
+    return { from: mk + '-01', to: mk + '-' + String(last).padStart(2, '0') };
+  }
+  if (range === 'custom') {
+    const c = val || {};
+    return { from: c.from || '', to: c.to || '' };
+  }
+  return { from: '', to: '' };   // all
 }
 function zhjRptData(type, range, val) {
   const FM = db.finance.filter(f => zhjRptMatch(range, val, f.date));
@@ -11871,7 +12105,10 @@ function zhjRptData(type, range, val) {
     }
     case 'profit': {
       // 照智慧记：利润排行榜（按客户 / 按货品），顶部四格汇总
-      const by = (ui.rptM && ui.rptM.by) || 'cust';
+      // 只认 cust / prod。库存统计会把 by 设成 stock / stockQty，
+      // 从库存统计切过来时必须回退到 cust，否则利润页会显示成库存页。
+      const byRaw = (ui.rptM && ui.rptM.by) || 'cust';
+      const by = (byRaw === 'prod') ? 'prod' : 'cust';
       const g = {};
       S.forEach(o => {
         const add = (key, amt, cost, qty) => {
@@ -11910,19 +12147,174 @@ function zhjRptData(type, range, val) {
     };
     case 'saleStat': return { rows: grp(S, o => partyName('sales', o) || '散客', orderTotal).slice(0, 20), word: '销售' };
     case 'purStat': return { rows: grp(P, o => partyName('purchase', o) || '未知', orderTotal).slice(0, 20), word: '进货' };
-    case 'stockStat': return { rows: grp(db.products, p => p.category || '未分类', p => p.stock * (p.cost || 0)).slice(0, 20), word: '库存' };
-    case 'stockWarn': return {
-      rows: db.products.filter(p => p.stock < p.safety).sort((a, b) => (a.stock - a.safety) - (b.stock - b.safety))
-        .slice(0, 30).map(p => [p.name, Math.max(0, p.safety - p.stock)]), word: '缺货', notMoney: 1
-    };
-    case 'recv': return {
-      rows: db.customers.map(c => [c.name, partyDue('sales', c.id)]).filter(r => r[1] > 0.005)
-        .sort((a, b) => b[1] - a[1]).slice(0, 30), word: '应收'
-    };
-    case 'pay': return {
-      rows: db.suppliers.map(s => [s.name, partyDue('purchase', s.id)]).filter(r => r[1] > 0.005)
-        .sort((a, b) => b[1] - a[1]).slice(0, 30), word: '应付'
-    };
+    case 'stockStat': {
+      // 照智慧记「库存统计」：按货品排行，两种口径（顶部 tab 切换）
+      //   按数量（stockQty）：按库存数量排序，圆环按数量占比
+      //   按金额（stock）  ：按库存金额（库存 × 成本价）排序，圆环按金额占比
+      // 走 rank 版式 → 大圆环 + 前 5 名 + 查看更多，和利润统计共用同一套模板。
+      //
+      // 时间范围：期末 = 截止到范围末尾的库存；期初 = 范围开始前的库存；
+      //           进货/出货 = 范围内的进/出。都用 stockLogs 反推。
+      const mode = (ui.rptM && ui.rptM.by === 'stockQty') ? 'stockQty' : 'stock';
+      const byQty = mode === 'stockQty';
+      const { from, to } = rptRangeBounds(range, val);
+      // 按货品汇总范围内的进/出
+      const logAgg = {};
+      (db.stockLogs || []).forEach(l => {
+        if (from && l.date < from) return;
+        if (to && l.date > to) return;
+        const pid = l.productId;
+        const a = logAgg[pid] || (logAgg[pid] = { inQ: 0, outQ: 0 });
+        const kind = String(l.kind || '');
+        if (/采购入库|销售退货|盘盈|调入/.test(kind)) a.inQ += +(l.qty || 0);
+        else if (/销售出库|采购退货|盘亏|调出/.test(kind)) a.outQ += +(l.qty || 0);
+      });
+      const list = db.products
+        .map(p => {
+          const a = logAgg[p.id] || { inQ: 0, outQ: 0 };
+          const endQ = +(p.stock || 0);                       // 当前库存即期末
+          const beginQ = +(endQ - a.inQ - a.outQ).toFixed(4); // 反推期初
+          const unitCost = +(p.cost || 0);
+          const qty = endQ;
+          const amt = +(qty * unitCost).toFixed(2);
+          return {
+            name: p.name,
+            amt,
+            cost: 0,
+            qty: +qty.toFixed(4),
+            gp: byQty ? +qty.toFixed(4) : amt,
+            rate: 0,
+            unit: p.unit || '',
+            beginQ, inQ: +a.inQ.toFixed(4), outQ: +a.outQ.toFixed(4), endQ: +endQ.toFixed(4),
+            unitCost,
+          };
+        })
+        .filter(x => byQty ? Math.abs(x.qty) > 0.00005 : Math.abs(x.amt) > 0.005)
+        .sort((a, b) => Math.abs(b.gp) - Math.abs(a.gp));
+      const tQty = +sum(list, x => x.qty).toFixed(4);
+      const tAmt = +sum(list, x => x.amt).toFixed(2);
+      return {
+        rank: list, rankBy: mode, word: '库存',
+        stock: true, stockByQty: byQty,
+        totalGp: byQty ? tQty : tAmt,
+        totalAmt: tAmt, totalCost: 0, totalRate: 0,
+        totalQty: tQty,
+        rows: [], total: byQty ? tQty : tAmt,
+      };
+    }
+    case 'stockStatCat': return { rows: grp(db.products, p => p.category || '未分类', p => p.stock * (p.cost || 0)).slice(0, 20), word: '库存' };
+    case 'stockWarn': {
+      // 库存预警（照智慧记）：三个 tab —— 全部 / 超出 / 短缺
+      //   短缺（两种情况都算）：
+      //     ① 库存 ≤ 0  —— 断货，不管有没有设安全库存都要报
+      //     ② 库存 < 安全库存 —— 设了安全库存但低于它
+      //   超出：maxStock > 0 且 stock > maxStock（最高库存）
+      const tab = (ui.rptM && ui.rptM.warnTab) || 'all';
+      const list = db.products.map(p => {
+        const stock = +(p.stock || 0);
+        const safety = +(p.safety || 0);
+        const maxStock = +(p.maxStock || 0);
+        // 断货：库存 ≤ 0。差额按「补到安全库存」算（没设安全库存就补到 1）
+        const outOfStock = stock <= 0.00005;
+        let lack = 0;
+        if (safety > 0 && stock < safety) lack = +(safety - stock).toFixed(2);
+        else if (outOfStock) lack = +(Math.max(1, safety) - stock).toFixed(2);
+        const over = (maxStock > 0 && stock > maxStock) ? +(stock - maxStock).toFixed(2) : 0;
+        return { id: p.id, name: p.name, unit: p.unit || '', stock, safety, maxStock, lack, over,
+                 outOfStock, img: p.img || '', category: p.category || '' };
+      });
+      // 断货的排最前面，其次按缺口大小
+      const shortList = list.filter(x => x.lack > 0.005)
+        .sort((a, b) => (b.outOfStock ? 1 : 0) - (a.outOfStock ? 1 : 0) || b.lack - a.lack);
+      const overList = list.filter(x => x.over > 0.005).sort((a, b) => b.over - a.over);
+      const allList = [...shortList, ...overList];
+      const pick = tab === 'short' ? shortList : tab === 'over' ? overList : allList;
+      return {
+        warn: true, warnTab: tab,
+        warnCounts: { all: allList.length, over: overList.length, short: shortList.length },
+        warnRows: pick,
+        rows: [], word: '预警', notMoney: 1,
+        total: pick.length,
+      };
+    }
+    case 'recv': {
+      // 应收欠款（照智慧记）：按客户算「期初 / 增加 / 收回 / 抹零 / 期末」
+      //   期初 = 客户期初应收 + 期初日期之前的未收
+      //   增加 = 本期销售单的未收金额
+      //   收回 = 本期收款（/pay 记的 finance 记录）
+      //   抹零 = 本期整单优惠（discount）
+      //   期末 = 期初 + 增加 - 收回 - 抹零
+      const { from, to } = rptRangeBounds(range, val);
+      const S = db.sales.filter(o => o.status !== '已作废');
+      const list = db.customers.map(c => {
+        // 期初：客户档案里的期初应收 + from 之前所有单的未收
+        let opening = +(c.openingBalance || 0);
+        if (from) {
+          S.filter(o => o.customerId === c.id && o.date && o.date < from)
+            .forEach(o => { opening += unpaidOf('sales', o); });
+        }
+        // 本期
+        let inc = 0, disc = 0;
+        S.filter(o => o.customerId === c.id && zhjRptMatch(range, val, o.date))
+          .forEach(o => { inc += unpaidOf('sales', o); disc += +(o.discount || 0); });
+        // 本期收回：finance 里 ref 指向该客户销售单的 income
+        const nos = new Set(S.filter(o => o.customerId === c.id).map(o => o.no));
+        const got = sum((db.finance || []).filter(f =>
+          f.type === 'income' && f.ref && nos.has(f.ref) && zhjRptMatch(range, val, f.date)),
+          f => f.amount || 0);
+        const begin = +opening.toFixed(2);
+        const end = +(begin + inc - got - disc).toFixed(2);
+        return { id: c.id, name: c.name, begin, inc: +inc.toFixed(2), got: +got.toFixed(2),
+                 disc: +disc.toFixed(2), end };
+      }).filter(x => Math.abs(x.end) > 0.005 || Math.abs(x.inc) > 0.005 || Math.abs(x.got) > 0.005)
+        .sort((a, b) => b.end - a.end);
+      return {
+        recvStat: true, recvRows: list,
+        recvSum: {
+          begin: +sum(list, x => x.begin).toFixed(2),
+          inc: +sum(list, x => x.inc).toFixed(2),
+          got: +sum(list, x => x.got).toFixed(2),
+          disc: +sum(list, x => x.disc).toFixed(2),
+          end: +sum(list, x => x.end).toFixed(2),
+        },
+        rows: [], word: '应收', total: +sum(list, x => x.end).toFixed(2),
+      };
+    }
+    case 'pay': {
+      // 应付欠款：同应收，换成供应商和采购单
+      const { from, to } = rptRangeBounds(range, val);
+      const P = db.purchases.filter(o => o.status !== '已作废');
+      const list = db.suppliers.map(s => {
+        let opening = +(s.openingBalance || 0);
+        if (from) {
+          P.filter(o => o.supplierId === s.id && o.date && o.date < from)
+            .forEach(o => { opening += unpaidOf('purchase', o); });
+        }
+        let inc = 0, disc = 0;
+        P.filter(o => o.supplierId === s.id && zhjRptMatch(range, val, o.date))
+          .forEach(o => { inc += unpaidOf('purchase', o); disc += +(o.discount || 0); });
+        const nos = new Set(P.filter(o => o.supplierId === s.id).map(o => o.no));
+        const paid = sum((db.finance || []).filter(f =>
+          f.type === 'expense' && f.ref && nos.has(f.ref) && zhjRptMatch(range, val, f.date)),
+          f => f.amount || 0);
+        const begin = +opening.toFixed(2);
+        const end = +(begin + inc - paid - disc).toFixed(2);
+        return { id: s.id, name: s.name, begin, inc: +inc.toFixed(2), got: +paid.toFixed(2),
+                 disc: +disc.toFixed(2), end };
+      }).filter(x => Math.abs(x.end) > 0.005 || Math.abs(x.inc) > 0.005 || Math.abs(x.got) > 0.005)
+        .sort((a, b) => b.end - a.end);
+      return {
+        recvStat: true, recvRows: list, payMode: true,
+        recvSum: {
+          begin: +sum(list, x => x.begin).toFixed(2),
+          inc: +sum(list, x => x.inc).toFixed(2),
+          got: +sum(list, x => x.got).toFixed(2),
+          disc: +sum(list, x => x.disc).toFixed(2),
+          end: +sum(list, x => x.end).toFixed(2),
+        },
+        rows: [], word: '应付', total: +sum(list, x => x.end).toFixed(2),
+      };
+    }
     default: return { rows: [], word: '' };
   }
 }
@@ -11934,7 +12326,24 @@ function rptRankHtml(rpt) {
   const money2 = v => v.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const more = !!(ui.rptM && ui.rptM.more);
   const q = (ui.rptM && ui.rptM.q) || '';
+  // 库存统计（stockStat）：照智慧记图 2 的单行版式
+  //   空心小圈 + 名称 · 中间数量(带单位，灰) · 右侧金额
+  // 圆环扇区颜色和图例小圈用同一个 RPT_PALETTE[i]，一一对应。
+  const isStock = by === 'stock' || !!rpt.stock;
   const item = (x, i) => {
+    const color = RPT_PALETTE[i % RPT_PALETTE.length];
+    if (isStock) {
+      const prod = db.products.find(p => p.name === x.name) || {};
+      const unit = x.unit || prod.unit || '';
+      return `<div class="zhj-rank-item stock" data-act="zhjRptItem" data-id="${by}|${encodeURIComponent(x.name)}" data-color="${color}">
+        <i class="dot" style="color:${color}"></i>
+        <div class="body2">
+          <div class="nm">${esc(x.name)}</div>
+        </div>
+        <span class="qtyc-stock">${num(+(x.qty || 0))}${esc(unit)}</span>
+        <b class="amt">¥${money2(x.amt)}</b>
+      </div>`;
+    }
     const isProd = by === 'prod';
     const prod = isProd ? db.products.find(p => p.name === x.name) : null;
     const thumb = isProd ? `<div class="thumb">${prod && prod.img ? pimg(prod, 64, false) : prodNoImg()}</div>` : '';
@@ -11947,28 +12356,229 @@ function rptRankHtml(rpt) {
     </div>`;
     return `<div class="zhj-rank-item${isProd ? ' prod' : ''}" data-act="zhjRptItem" data-id="${by}|${encodeURIComponent(x.name)}">${thumb}${body}</div>`;
   };
-  const sum4 = `<div class="zhj-rank-sum">
+  // 库存场景：不要顶部四格汇总（这页就是「到今天为止的前 N 名库存金额」）
+  const sum4 = isStock ? '' : `<div class="zhj-rank-sum">
     <div><label>折后金额</label><b>¥${money2(rpt.totalAmt)}</b></div>
     <div><label>成本</label><b>¥${money2(rpt.totalCost)}</b></div>
     <div><label>利润</label><b class="hl">¥${money2(rpt.totalGp)}</b></div>
     <div><label>${by === 'prod' ? '数量' : '利润率'}</label><b class="hl">${by === 'prod' ? money2(sum(all, x => +(x.qty || 0))) : rpt.totalRate.toFixed(2) + '%'}</b></div>
   </div>`;
   if (more) {
-    const list = all.filter(x => !q || String(x.name).toLowerCase().includes(q.toLowerCase()));
+    const list = all.filter(x => !q || String(x.name).toLowerCase().includes(q.toLowerCase()));    // 库存「查看更多」：照智慧记图 3/图 4
+    //   每行 = 缩略图 + 名称 + 四格（期初 / 期末 在左，进货 / 出货 在右）
+    //   按数量时显示件数（带单位），按金额时显示 ¥ 金额
+    if (isStock) {
+      const byQty = !!rpt.stockByQty;
+      const fmtV = v => byQty
+        ? `${num(+(v || 0).toFixed(4))}`
+        : `¥ ${money2(Math.abs(v || 0))}`;
+      // 直接用 zhjRptData 算好的 beginQ/inQ/outQ/endQ（已按时间范围过滤）
+      const rowsHtml = list.map(x => {
+        const prod = db.products.find(p => p.name === x.name);
+        const thumb = `<div class="thumb">${prod && prod.img ? pimg(prod, 64, false) : prodNoImg()}</div>`;
+        const u = byQty ? esc(x.unit || '') : '';
+        const sign = v => byQty
+          ? (v < 0 ? '-' : '') + num(Math.abs(+(v || 0).toFixed(2))) + u
+          : '¥ ' + money2(Math.abs(v || 0));
+        return `<div class="zhj-stk-row">
+          ${thumb}
+          <div class="stk-body">
+            <div class="stk-nm">${esc(x.name)}</div>
+            <div class="stk-grid">
+              <span class="k">期初</span><span class="v">${sign(x.beginQ)}</span>
+              <span class="k r">进货</span><span class="v r">${sign(x.inQ)}</span>
+              <span class="k">期末</span><span class="v">${sign(x.endQ)}</span>
+              <span class="k r">出货</span><span class="v r">${sign(x.outQ)}</span>
+            </div>
+          </div>
+        </div>`;
+      }).join('');
+      const tBegin = sum(list, x => x.beginQ);
+      const tIn = sum(list, x => x.inQ);
+      const tOut = sum(list, x => x.outQ);
+      const tEnd = sum(list, x => x.endQ);
+      const sgn = v => byQty
+        ? (v < 0 ? '-' : '') + num(Math.abs(+v.toFixed(2)))
+        : '¥ ' + money2(Math.abs(v));
+      // 金额位数多时（>= 6 位整数部分）用更小字号，避免「¥ 121,96…」被截断
+      const isLong = v => !byQty && Math.abs(v) >= 100000;
+      const sumFour = `<div class="zhj-stk-sum">
+        <div><label>期初合计</label><b class="${isLong(tBegin) ? 'long' : ''}">${sgn(tBegin)}</b></div>
+        <div><label>进货合计</label><b class="hl${isLong(tIn) ? ' long' : ''}">${sgn(tIn)}</b></div>
+        <div><label>出货合计</label><b class="hl${isLong(tOut) ? ' long' : ''}">${sgn(tOut)}</b></div>
+        <div><label>期末合计</label><b class="${isLong(tEnd) ? 'long' : ''}">${sgn(tEnd)}</b></div>
+      </div>`;
+      return `${sumFour}
+      <div class="zhj-stk-list">${rowsHtml || '<div class="empty" style="padding:60px 0;text-align:center;color:#98a0aa">没有数据</div>'}</div>`;
+    }
     return `${sum4}
     <div class="zhj-rank-list">${list.map(item).join('') || '<div class="empty" style="padding:60px 0;text-align:center;color:#98a0aa">没有数据</div>'}</div>`;
   }
   const shown = all.slice(0, 10);
   const sel = Math.min(ui.rptM && ui.rptM.sel != null ? ui.rptM.sel : 0, Math.max(0, shown.length - 1));
   const cur = shown[sel];
+  // 库存：到今天为止的前 10 名库存金额；利润仍取前 10
+  const topN = 10;
+  const top = all.slice(0, topN);
+  const selIdx = Math.min(ui.rptM && ui.rptM.sel != null ? ui.rptM.sel : 0, Math.max(0, top.length - 1));
+  const curTop = top[selIdx];
+  const capText = isStock
+    ? `库存金额前${topN}名`
+    : `利润前${topN}名${by === 'prod' ? '货品' : '客户'}`;
+  const emptyText = isStock ? '暂无库存数据' : (by === 'prod' ? '暂无货品利润数据' : '暂无客户利润数据');
   return `${sum4}
   <div class="zhj-rpt-ring"><div class="rw">
     <canvas id="rptRankRing"></canvas>
-    <div class="cen" id="rptRankCen"><div class="t">${cur ? esc(cur.name) : '暂无'}</div><div class="v">${cur ? '¥' + money2(cur.gp) : '¥0.00'}</div></div>
+    <div class="cen" id="rptRankCen"><div class="t">${curTop ? esc(curTop.name) : '暂无'}</div><div class="v">${curTop ? '¥' + money2(isStock ? curTop.amt : curTop.gp) : '¥0.00'}</div></div>
   </div></div>
-  <div class="zhj-rpt-cap">利润前10名${by === 'prod' ? '货品' : '客户'}</div>
-  <div class="zhj-rank-list">${shown.map(item).join('') || `<div class="empty" style="padding:60px 0;text-align:center;color:#98a0aa">${by === 'prod' ? '暂无货品' : '暂无客户'}利润数据</div>`}</div>
-  ${all.length > 10 ? `<div class="zhj-rank-more" data-act="zhjRptMore">查看更多 ›</div>` : ''}`;
+  <div class="zhj-rpt-cap">${capText}</div>
+  <div class="zhj-rank-list">${top.map(item).join('') || `<div class="empty" style="padding:60px 0;text-align:center;color:#98a0aa">${emptyText}</div>`}</div>
+  ${all.length > topN ? `<div class="zhj-rank-more" data-act="zhjRptMore">查看更多 ›</div>` : ''}`;
+}
+/** 库存预警页（照智慧记：三个 tab + 卡片列表，全部/超出/短缺） */
+function rptWarnHtml(rpt) {
+  const tab = rpt.warnTab || 'all';
+  const c = rpt.warnCounts || { all: 0, over: 0, short: 0 };
+  const tabBar = `<div class="zhj-warn-tabs">
+    ${[['all', '全部', c.all, 'var(--zhj)'], ['over', '超出', c.over, '#f5a623'], ['short', '短缺', c.short, '#f0726f']]
+      .map(([id, label, n, color]) => `<b data-act="zhjWarnTab" data-id="${id}" class="${tab === id ? 'on' : ''}" style="${tab === id ? `--wc:${color}` : ''}">${label}<em style="color:${color}">${n}</em></b>`).join('')}
+  </div>`;
+  const rows = rpt.warnRows || [];
+  const card = x => {
+    const isOver = x.over > 0.005;
+    const diff = isOver ? x.over : x.lack;
+    const color = isOver ? '#f5a623' : '#f0726f';
+    // 断货（库存 ≤ 0）单独标「断货」，比「短缺」更醒目
+    const label = isOver ? '超出' : (x.outOfStock ? '断货' : '短缺');
+    const fmt = v => {
+      const n = Math.abs(v);
+      const s = Number.isInteger(n) ? String(n) : String(+n.toFixed(2));
+      return (v < 0 ? '-' : '') + s;
+    };
+    return `<div class="zhj-warn-row">
+      <div class="thumb">${x.img ? pimg({ id: x.id, img: x.img, name: x.name }, 64, false) : prodNoImg()}</div>
+      <div class="wb">
+        <div class="wnm">${esc(x.name)}${x.outOfStock && !isOver ? '<i class="wnm-tag">断货</i>' : ''}</div>
+        <div class="wgrid">
+          <span class="k">最低库存：</span><span class="v">${fmt(x.safety)}</span>
+          <span class="k r">库存：</span><span class="v r">${fmt(x.stock)}</span>
+          <span class="k">最高库存：</span><span class="v">${fmt(x.maxStock)}</span>
+          <span class="k r" style="color:${color}">${label}：</span><span class="v r" style="color:${color}">${fmt(diff)}</span>
+        </div>
+      </div>
+    </div>`;
+  };
+  return `${tabBar}
+    <div class="zhj-warn-list">${rows.length ? rows.map(card).join('') : '<div class="empty" style="padding:80px 0;text-align:center;color:#98a0aa">没有预警货品</div>'}</div>`;
+}
+/** 应收/应付欠款页（照智慧记：期初结存/期末合计 + 三格合计 + 客户卡片） */
+function rptRecvHtml(rpt) {
+  const m = v => '¥ ' + Math.abs(+v || 0).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const s = rpt.recvSum || { begin: 0, inc: 0, got: 0, disc: 0, end: 0 };
+  const isPay = !!rpt.payMode;
+  const word = isPay ? '应付' : '应收';
+  const rows = rpt.recvRows || [];
+  const head = `<div class="zhj-rc-head">
+    <span>期初结存：<b class="hl">${m(s.begin)}</b></span>
+    <span>期末合计：<b class="hl">${m(s.end)}</b></span>
+  </div>
+  <div class="zhj-rc-sum">
+    <div><label>增加合计</label><b>${m(s.inc)}</b></div>
+    <div><label>${isPay ? '付出' : '收回'}合计</label><b>${m(s.got)}</b></div>
+    <div><label>抹零合计</label><b>${m(s.disc)}</b></div>
+  </div>`;
+  const card = x => `<div class="zhj-rc-card" data-act="zhjRecvDetail" data-id="${encodeURIComponent(x.id)}|${encodeURIComponent(x.name)}">
+    <div class="rc-nm">${esc(x.name)}</div>
+    <div class="rc-grid">
+      <span class="k">增加：</span><span class="v">${m(x.inc)}</span>
+      <span class="k r">期初：</span><span class="v r">${m(x.begin)}</span>
+      <span class="k">抹零：</span><span class="v">${m(x.disc)}</span>
+      <span class="k r">${isPay ? '付出' : '收回'}：</span><span class="v r">${m(x.got)}</span>
+      <span class="k"></span><span class="v"></span>
+      <span class="k r">期末：</span><span class="v r strong">${m(x.end)}</span>
+    </div>
+  </div>`;
+  return `${head}
+    <div class="zhj-rc-list">${rows.length ? rows.map(card).join('') : `<div class="empty" style="padding:80px 0;text-align:center;color:#98a0aa">本月没有${word}欠款</div>`}</div>`;
+}
+/**
+ * 应收/应付欠款明细（照智慧记图 2）
+ * 时间范围沿用列表页（ui.rptM.range / ui.rptM.mk），从列表页点客户进来。
+ * 内容：客户名 + 期间 + 期初结存/期末合计 + 三格合计 + 按日期分组的单据流水
+ */
+function zhjRecvDetail(pid, name) {
+  const range = (ui.rptM && ui.rptM.range) || 'month';
+  const mk = (ui.rptM && ui.rptM.mk) || monthKey(today());
+  const isPay = !!(ui.rptM && ui.rptM.type === 'pay');
+  const kind = isPay ? 'purchase' : 'sales';
+  const C = ORD[kind];
+  const money2 = v => Math.abs(+v || 0).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const { from } = rptRangeBounds(range, mk);
+  // 期间文案：本月显示 2026.11，本年显示 2026，其余用文字
+  const TL = { today: '今日', week: '本周', all: '全部', custom: '自定义' };
+  const periodLabel = range === 'year' ? String(mk).slice(0, 4)
+    : range === 'month' ? String(mk).replace('-', '.')
+    : (TL[range] || '');
+
+  const party = byId(db[C.party], pid) || { name };
+  const all = db[C.db].filter(o => o.status !== '已作废' && o[C.partyKey] === pid);
+
+  // 期初：客户期初余额 + 期间开始前的未收
+  let opening = +(party.openingBalance || 0);
+  if (from) all.filter(o => o.date && o.date < from).forEach(o => { opening += unpaidOf(kind, o); });
+  const begin = +opening.toFixed(2);
+
+  // 本期单据流水
+  const inRange = all.filter(o => zhjRptMatch(range, mk, o.date)).sort((a, b) => (a.date || '') < (b.date || '') ? -1 : 1);
+  // 本期收款（finance 里 ref 指向这些单的记录）
+  const nos = new Set(all.map(o => o.no));
+  const pays = (db.finance || [])
+    .filter(f => f.type === (isPay ? 'expense' : 'income') && f.ref && nos.has(f.ref) && zhjRptMatch(range, mk, f.date))
+    .sort((a, b) => (a.date || '') < (b.date || '') ? -1 : 1);
+  // 合并成时间线：单据（增加）/ 收款（收回）
+  const events = [];
+  inRange.forEach(o => {
+    const total = orderTotal(o);
+    const got = +(o[C.paidKey] || 0);
+    events.push({ date: o.date, no: o.no, typeName: C.title, inc: +(total - got).toFixed(2), got: 0, disc: +(o.discount || 0) });
+  });
+  pays.forEach(f => events.push({ date: f.date, no: f.ref, typeName: isPay ? '付款' : '收款', inc: 0, got: +(f.amount || 0), disc: 0 }));
+  events.sort((a, b) => (a.date || '') < (b.date || '') ? -1 : (a.date || '') > (b.date || '') ? 1 : 0);
+  // 逐条滚动算期末
+  let run = begin;
+  events.forEach(e => { run = +(run + e.inc - e.got - e.disc).toFixed(2); e.balance = run; });
+
+  const tInc = +sum(events, e => e.inc).toFixed(2);
+  const tGot = +sum(events, e => e.got).toFixed(2);
+  const tDisc = +sum(events, e => e.disc).toFixed(2);
+  const end = +(begin + tInc - tGot - tDisc).toFixed(2);
+
+  const body = events.length ? events.map(e => `<div class="zhj-rc-date">${esc(e.date || '')}</div>
+    <div class="zhj-rc-card flat">
+      <div class="rc-nm small">${esc(e.no || '')}<span class="rc-type">${esc(e.typeName)}</span></div>
+      <div class="rc-grid">
+        <span class="k">增加：</span><span class="v">¥${money2(e.inc)}</span>
+        <span class="k r">${isPay ? '付出' : '收回'}：</span><span class="v r">¥${money2(e.got)}</span>
+        <span class="k"></span><span class="v"></span>
+        <span class="k r">期末：</span><span class="v r strong">¥${money2(e.balance)}</span>
+      </div>
+    </div>`).join('') : '<div class="empty" style="padding:60px 0;text-align:center;color:#98a0aa">这个期间没有发生额</div>';
+
+  openModal(`<div class="m-head zhj-hd"><button class="icon-btn" data-act="closeModal"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><h3>${isPay ? '应付欠款明细' : '应收欠款明细'}</h3><span class="hr"></span></div>
+    <div class="m-body" style="padding:0;background:#f2f4f8">
+      <div class="zhj-rc-dhead">${esc(party.name || name)}<span>${esc(periodLabel)}</span></div>
+      <div class="zhj-rc-head">
+        <span>期初结存：<b class="hl">¥ ${money2(begin)}</b></span>
+        <span>期末合计：<b class="hl">¥ ${money2(end)}</b></span>
+      </div>
+      <div class="zhj-rc-sum">
+        <div><label>增加合计</label><b>¥ ${money2(tInc)}</b></div>
+        <div><label>${isPay ? '付出' : '收回'}合计</label><b>¥ ${money2(tGot)}</b></div>
+        <div><label>抹零合计</label><b>¥ ${money2(tDisc)}</b></div>
+      </div>
+      <div class="zhj-rc-list">${body}</div>
+    </div>`, 'lg');
+  document.documentElement.classList.add('modal-fullscreen', 'zhj-form-page');
 }
 function rptBalHtml(rpt) {
   const money2 = v => v.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -11996,10 +12606,22 @@ function rptBalHtml(rpt) {
     ${(!rpt.incRows.length && !rpt.expRows.length) ? '<div class="empty" style="padding:60px 0;text-align:center;color:#98a0aa">本月没有收支记录</div>' : ''}
   </div>`;
 }
-function zhjReportPage() {
-  if (!ui.rptM) ui.rptM = { type: 'income', range: 'month', mk: monthKey(today()) };
+/**
+ * 报表页内部刷新：直接重画报表页，不走 render()。
+ * 原因：render() 按当前路由（ui.page / location.hash）找页面，
+ * 用户从「我的 → 报表」或首页卡片进来时路由可能已经漂移，
+ * 一点 tab 就被弹回首页。报表页里所有交互（切 tab / 换月份 / 查看更多 /
+ * 搜索）都用这个函数。
+ */
+function rptRender() {
+  try { zhjReportPage(); }
+  catch (e) { console.error('报表页渲染失败', e); render(); }
+}
+function zhjReportPage() {  if (!ui.rptM) ui.rptM = { type: 'income', range: 'month', mk: monthKey(today()) };
   if (!ui.rptM.range) ui.rptM.range = 'month';
   const cur = ui.rptM.type, range = ui.rptM.range, mk = ui.rptM.mk;
+  // 库存统计主页面：固定「截至今天的前 10 名库存金额」，不跟时间范围、不显示 tab/筛选
+  const isStockStat = cur === 'stockStat';
   const meta = RPT_TYPES.find(t => t[0] === cur) || RPT_TYPES[0];
   const rpt = zhjRptData(cur, range, mk);
   const rows = rpt.rows, word = rpt.word, notMoney = rpt.notMoney;
@@ -12024,8 +12646,15 @@ function zhjReportPage() {
   $('#view').innerHTML = `<div class="zhj-page" style="background:#fff;padding-bottom:calc(74px + env(safe-area-inset-bottom,0))">
     ${rpt.rank && ui.rptM.more && ui.rptM.search ? '<div class="zhj-srchmask" data-act="zhjRptSearch"></div>' : ''}
     ${rpt.rank && ui.rptM.more ? (ui.rptM.search ? `<div class="zhj-nav zhj-nav-srch">
-      <div class="sbox"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><input data-search="rptM" value="${esc(ui.rptM.q || '')}" placeholder="搜索${rpt.rankBy === 'prod' ? '货品' : '客户'}名称"><i class="clr" data-act="zhjRptClear" style="display:${ui.rptM.q ? '' : 'none'}">×</i></div>
+      <div class="sbox"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><input data-search="rptM" value="${esc(ui.rptM.q || '')}" placeholder="搜索${rpt.rankBy === 'prod' ? '货品' : rpt.rankBy === 'stockCat' ? '分类' : '客户'}名称"><i class="clr" data-act="zhjRptClear" style="display:${ui.rptM.q ? '' : 'none'}">×</i></div>
       <b class="cancel" data-act="zhjRptSearch">取消</b>
+    </div>` : ((rpt.rankBy === 'stock' || rpt.rankBy === 'stockQty' || rpt.stock) ? `<div class="zhj-nav zhj-nav-seg">
+      <span class="nv-l" data-act="zhjRptMore"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></span>
+      <span class="seg"><b data-act="zhjRptBy" data-id="stockQty" class="${rpt.rankBy === 'stockQty' ? 'on' : ''}">按数量</b><b data-act="zhjRptBy" data-id="stock" class="${rpt.rankBy !== 'stockQty' ? 'on' : ''}">按金额</b></span>
+      <span class="nv-r">
+        <span class="ico" data-act="zhjRptSearch"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg></span>
+        <span class="ico" data-act="zhjRptRange"><svg viewBox="0 0 24 24"><path d="M3 5h18l-7 8v6l-4 2v-8L3 5z"/></svg></span>
+      </span>
     </div>` : `<div class="zhj-nav zhj-nav-seg">
       <span class="nv-l" data-act="zhjRptMore"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></span>
       <span class="seg"><b data-act="zhjRptBy" data-id="cust" class="${rpt.rankBy === 'cust' ? 'on' : ''}">按客户</b><b data-act="zhjRptBy" data-id="prod" class="${rpt.rankBy === 'prod' ? 'on' : ''}">按货品</b></span>
@@ -12033,25 +12662,32 @@ function zhjReportPage() {
         <span class="ico" data-act="zhjRptSearch"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg></span>
         <span class="ico" data-act="zhjRptRange"><svg viewBox="0 0 24 24"><path d="M3 5h18l-7 8v6l-4 2v-8L3 5z"/></svg></span>
       </span>
-    </div>`) : `<div class="zhj-nav">
+    </div>`)) : ((isStockStat || rpt.warn) ? `<div class="zhj-nav">
+      <span class="nv-l" data-act="go" data-id="home"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></span>
+      <span class="nv-t" style="pointer-events:auto">
+        <span class="zhj-rpt-pill" data-act="zhjRptPick">${esc(meta[1])}<i></i></span>
+      </span>
+      <span class="nv-nope"></span>
+      <span class="nv-r"></span>
+    </div>` : `<div class="zhj-nav">
       <span class="nv-l" data-act="go" data-id="home"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></span>
       <span class="nv-t" style="pointer-events:auto">
         <span class="zhj-rpt-pill" data-act="zhjRptPick">${esc(meta[1])}<i></i></span>
       </span>
       <span class="nv-nope"></span>
       <span class="nv-r"><span class="ico" data-act="zhjRptRange"><svg viewBox="0 0 24 24"><path d="M3 5h18l-7 8v6l-4 2v-8L3 5z"/></svg></span></span>
-    </div>`}
+    </div>`)}
     ${showPicker ? `<div class="zhj-rpt-pickmask" data-act="zhjRptPick"><div class="zhj-rpt-pick">
       ${['资金报表', '进销存报表'].map(g => `<div class="ph">${g}</div><div class="pgrp">
         ${RPT_TYPES.filter(t => t[2] === g).map(([id, l]) => `<button class="${id === cur ? 'on' : ''}" data-act="zhjRptType" data-id="${id}">${l}</button>`).join('')}
       </div>`).join('')}
     </div></div>` : ''}
-    ${showBar ? `<div class="zhj-rpt-month">
+    ${(isStockStat && !ui.rptM.more) || rpt.warn ? '' : (showBar ? `<div class="zhj-rpt-month">
       <span data-act="zhjRptMk" data-id="${mkPrev}">${mkText(mkPrev)}</span>
       <span class="on">${mkText(mk)}</span>
       <span data-act="zhjRptMk" data-id="${mkNext}">${mkText(mkNext)}</span>
-    </div>` : `<div class="zhj-rpt-rangetxt">${{ today: '今日', week: '本周', custom: '自定义区间', all: '全部时间' }[range] || ''}</div>`}
-    ${rpt.rank ? rptRankHtml(rpt) : rpt.balance ? rptBalHtml(rpt) : `<div class="zhj-rpt-ring"><div class="rw">
+    </div>` : `<div class="zhj-rpt-rangetxt">${{ today: '今日', week: '本周', custom: '自定义区间', all: '全部时间' }[range] || ''}</div>`)}
+    ${rpt.warn ? rptWarnHtml(rpt) : rpt.recvStat ? rptRecvHtml(rpt) : rpt.rank ? rptRankHtml(rpt) : rpt.balance ? rptBalHtml(rpt) : `<div class="zhj-rpt-ring"><div class="rw">
       <canvas id="rptRing"></canvas>
       <div class="cen"><div class="t">${esc(TOTAL_WORD)}</div><div class="v">${notMoney ? String(Math.round(total)) : money(total)}</div></div>
     </div></div>
@@ -12069,7 +12705,7 @@ function zhjReportPage() {
         <span class="rv">${notMoney ? String(Math.round(v)) : money(v)}</span>
       </div>`).join('') : `<div class="empty" style="padding:60px 0;text-align:center;color:#98a0aa">本月没有${esc(word)}数据</div>`}
     </div>`}
-    ${(rpt.rank || rpt.balance) ? '' : `<div class="zhj-rpt-more"><svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/><path d="M6 13l6 6 6-6"/></svg></div>`}
+    ${(rpt.rank || rpt.balance || rpt.warn || rpt.recvStat) ? '' : `<div class="zhj-rpt-more"><svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/><path d="M6 13l6 6 6-6"/></svg></div>`}
   </div>`;
 
   const el = document.getElementById('rptRing');
@@ -12091,15 +12727,17 @@ function zhjReportPage() {
     }
   }
   // 利润统计的环形图：点扇区 → 中心换成那一项（照智慧记）
+  // 库存统计复用同一套：扇区按金额、只取前 5，颜色和图例小圈一致（RPT_PALETTE[i]）
   const el2 = document.getElementById('rptRankRing');
   if (el2 && rpt.rank) {
-    const shown = (rpt.rank || []).slice(0, 10);
+    const isStockRing = rpt.rankBy === 'stock' || !!rpt.stock;
+    const shown = (rpt.rank || []).slice(0, isStockRing ? 5 : 10);
     if (shown.length) {
       const ch2 = new Chart(el2.getContext('2d'), {
         type: 'doughnut',
         data: {
           labels: shown.map(x => x.name),
-          datasets: [{ data: shown.map(x => Math.max(0, +x.gp || 0)), backgroundColor: shown.map((x, i) => RPT_PALETTE[i % RPT_PALETTE.length]), borderWidth: 0 }],
+          datasets: [{ data: shown.map(x => Math.max(0, +(isStockRing ? x.amt : x.gp) || 0)), backgroundColor: shown.map((x, i) => RPT_PALETTE[i % RPT_PALETTE.length]), borderWidth: 0 }],
         },
         options: { cutout: '62%', plugins: { legend: { display: false }, tooltip: { enabled: false } }, animation: false, maintainAspectRatio: false },
       });
@@ -12131,7 +12769,8 @@ function zhjReportPage() {
         if (cen && x) {
           const t = cen.querySelector('.t'), v = cen.querySelector('.v');
           if (t) t.textContent = x.name;
-          if (v) v.textContent = '¥' + (+x.gp || 0).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+          const shownVal = isStockRing ? (x.amt || 0) : (x.gp || 0);
+          if (v) v.textContent = '¥' + (+shownVal).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
         }
         const items = document.querySelectorAll('.zhj-rank-item');
         items.forEach(n => n.classList.remove('sel'));
@@ -15375,7 +16014,29 @@ const A = {
       render();
       return;
     }
-    ui.rptM.type = id; ui.rptM.pick = false; render();
+    ui.rptM.type = id; ui.rptM.pick = false;
+    // 切到库存统计：这页是「截至今天的前 10 名」，把时间和 tab 都归位，
+    // 免得上一个报表残留的自定义区间（对象）把月份条算成 2027 这种鬼月份
+    if (id === 'stockStat') {
+      ui.rptM.more = false;
+      ui.rptM.by = 'stock';
+      ui.rptM.sel = 0;
+      ui.rptM.range = 'month';
+      ui.rptM.mk = monthKey(today());
+      ui.rptM.q = ''; ui.rptM.search = false;
+    }
+    // 切到利润统计：by 只能是 cust / prod，把库存统计留下的 stock 清掉
+    if (id === 'profit') {
+      if (ui.rptM.by !== 'prod') ui.rptM.by = 'cust';
+      ui.rptM.more = false;
+      ui.rptM.sel = 0;
+    }
+    // 切到库存预警：默认「全部」tab
+    if (id === 'stockWarn') {
+      ui.rptM.warnTab = 'all';
+      ui.rptM.more = false;
+    }
+    rptRender();
   },
   // 报表页右上角漏斗 → 同一个「选择日期区间」底部弹层
   // 报表的六项沿用报表自己的口径：今日/本周/本月/本年/自定义/全部
@@ -15397,12 +16058,17 @@ const A = {
         if (id === 'custom') { ui.rptM.mk = { from: f, to: t }; }
         else if (id === 'year') { ui.rptM.mk = y; }
         else { ui.rptM.mk = m; }
-        render();
+        rptRender();
       },
     });
   },
-  zhjRptMk: mk => { ui.rptM.mk = mk; render(); },
-  zhjRptBy: by => { ui.rptM.by = by; ui.rptM.sel = 0; render(); },
+  zhjRptMk: mk => { ui.rptM.mk = mk; rptRender(); },
+  zhjRptBy: by => {
+    if (!ui.rptM) ui.rptM = { type: 'income', range: 'month', mk: monthKey(today()) };
+    ui.rptM.by = by;
+    ui.rptM.sel = 0;
+    rptRender();
+  },
   zhjRptMore: () => {
     if (!ui.rptM.more) {
       ui.rptM._snap = { by: ui.rptM.by, mk: ui.rptM.mk, range: ui.rptM.range };
@@ -15413,9 +16079,20 @@ const A = {
       ui.rptM.more = false;
     }
     ui.rptM.q = ''; ui.rptM.search = false;
-    render();
+    rptRender();
   },
-  zhjRptSearch: () => { ui.rptM.search = !ui.rptM.search; render(); },
+  zhjRptSearch: () => { ui.rptM.search = !ui.rptM.search; rptRender(); },
+  // 库存预警的三个 tab：全部 / 超出 / 短缺（都是同一页内筛选，不跳页）
+  zhjWarnTab: id => {
+    if (!ui.rptM) ui.rptM = { type: 'stockWarn', range: 'month', mk: monthKey(today()) };
+    ui.rptM.warnTab = id;
+    rptRender();
+  },
+  // 应收/应付：点客户卡片 → 打开明细（时间沿用列表页那套）
+  zhjRecvDetail: id => {
+    const [pid, name] = String(id || '').split('|');
+    zhjRecvDetail(decodeURIComponent(pid || ''), decodeURIComponent(name || ''));
+  },
   obAddImg: () => {
     const c = window.__obImgCtx;
     if (!c) return toast('请从开单页添加票据影像', 'info');
@@ -15465,6 +16142,34 @@ const A = {
   },
   // ---- 销售统计（首页「本月销售额」那一整套页面） ----
   zhjSalesStat: () => { ssReset(); go('salesstat'); },
+  // 首页「本月利润」→ 报表页「利润统计」。直接改 hash，不走 go()，
+  // 避免和「点报表默认收入分析」的逻辑互相干扰。
+  zhjProfitStat: () => {
+    ui.rptM = {
+      type: 'profit', range: 'month', mk: monthKey(today()),
+      by: (ui.rptM && ui.rptM.by === 'prod') ? 'prod' : 'cust',
+      more: false, sel: 0,
+    };
+    if (location.hash === '#/reports') render();
+    else if (location.replace) location.replace('#/reports');
+    else location.hash = '#/reports';
+  },
+  // 首页「库存数量」→ 报表页「库存统计」
+  zhjStockStat: () => {
+    ui.rptM = {
+      type: 'stockStat', range: 'month', mk: monthKey(today()),
+      by: 'stock', more: false, sel: 0, q: '', search: false,
+    };
+    if (location.hash === '#/reports') render();
+    else if (location.replace) location.replace('#/reports');
+    else location.hash = '#/reports';
+  },
+  // 首页九宫格「账户」→ 日常收支页（手机端这一页就是「账户管理」：
+  // 总余额 + 现金/银行/微信/支付宝 的彩色账户卡，点卡片看收支明细）
+  zhjAccountsPage: () => {
+    ui.finTab = 'acct';   // 电脑端走 tab 时也能落到账户页
+    go('finance');
+  },
   zhjSsTo: v => {
     const s = ssState();
     s.view = v || 'main';
