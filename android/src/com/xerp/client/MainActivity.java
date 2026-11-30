@@ -766,6 +766,21 @@ public class MainActivity extends Activity {
         }
         @JavascriptInterface public void checkAppUpdate() { runUpdateCheck(true); }
 
+        /* ---- 单机模式的 WebDAV 代理 ----
+         * 单机模式的业务代码跑在 WebView 里，fetch 发 WebDAV 请求会被 CORS 和
+         * 预检（PROPFIND 等自定义方法）拦住。这里用原生 HttpURLConnection 代发，
+         * 返回 JSON：{"status":207,"ok":true,"body":"...","error":null}
+         * extraHeaders 用 "Key: Value\nKey: Value" 传。
+         */
+        @JavascriptInterface public String davRequest(String method, String url, String body, String user, String pass, String extraHeaders) {
+            String auth = (user == null || user.isEmpty()) ? null : WebDavBridge.basicAuth(user, pass);
+            return WebDavBridge.request(method, url, body, auth, extraHeaders);
+        }
+        /** 只算 Authorization 头（配置页预览用，不真的发请求） */
+        @JavascriptInterface public String davAuth(String user, String pass) {
+            return WebDavBridge.basicAuth(user, pass);
+        }
+
         @JavascriptInterface public void scan() {
             ui.post(() -> startActivityForResult(new Intent(MainActivity.this, ScanActivity.class), REQ_SCAN));
         }

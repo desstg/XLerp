@@ -66,6 +66,11 @@ ${versionLine}
 const argv = [];
 const arg = (name, def) => def;
 
+/* ---- WebDAV 底层传输（浏览器 fetch 发不了 PROPFIND，单机模式下由原生代发） ----
+ * boot.js 会在安卓环境里调用 XerpLocal.setDavTransport(nativeFetch) 注入实现；
+ * 没注入时就是 null，davReq 直接走普通 fetch（电脑浏览器里也能用）。 */
+let __davTransport = null;
+
 /* ---- 日期与日志工具（原 server.js「目录/日志/配置」段里的纯函数，日志部分去掉） ---- */
 function pad(n) { return String(n).padStart(2, '0'); }
 function fmtDate(d) { const x = new Date(d); return x.getFullYear() + '-' + pad(x.getMonth() + 1) + '-' + pad(x.getDate()); }
@@ -168,6 +173,38 @@ parts.push(slice(seg.userStart, seg.remoteStart));
 parts.push('/* ---- 路由（原样保留） ---- */');
 parts.push(slice(seg.routeStart, seg.notifyStart));
 
+// ---------- 3.5 WebDAV 传输层替换 ----------
+// 原 davReq 直接用 fetch()，在 WebView 里发不出 PROPFIND（CORS + 预检）。
+// 这里重新定义同名函数，把真正的请求交给 __davTransport（安卓原生 HttpURLConnection）。
+// 业务逻辑（davList / davPutJson / davPrune / davRestore…）一行都不用改。
+parts.push(`
+/* ================= WebDAV 传输层（单机模式走原生） ================= */
+// 覆盖前面那份基于 fetch 的实现：同名函数声明在后面，调用时以这份为准。
+async function davReq(c, method, url, body, headers = {}) {
+  if (!c.url) fail('还没有填写 WebDAV 地址');
+  const opts = {
+    method,
+    body: body == null ? null : body,
+    headers: { Authorization: davAuth(c), ...headers },
+  };
+  if (__davTransport) {
+    // 单机模式：交给安卓原生（支持任意方法、不受 CORS 限制、信任自签证书）
+    try {
+      return await __davTransport(url, opts);
+    } catch (e) {
+      fail('连不上 WebDAV 服务器：' + (e && e.message || e), 502);
+    }
+  }
+  let r;
+  try {
+    r = await fetch(url, { ...opts, signal: AbortSignal.timeout(90000) });
+  } catch (e) {
+    fail('连不上 WebDAV 服务器：' + (e.cause && e.cause.code || e.message), 502);
+  }
+  return r;
+}
+`);
+
 // ---------- 4. 单机版初始化（替代原初始化段） ----------
 // 原段依赖 seed()（演示数据）和 process.env，浏览器里都没有。
 // 单机版首次启动：空账套 + 一个管理员账号（密码由用户设置）。
@@ -179,6 +216,12 @@ parts.push(`
  */
 function xerpInit(opt = {}) {
   const company = String(opt.company || '我的公司');
+  // 角色播种必须在这里补一次：seedRoles() 在模块顶层就跑过了，但那时 LDB.open()
+  // 还没执行，内存表是空的；随后 open() 从 IndexedDB 读回数据时会把 sqlTables 整个
+  // 替换掉（db.js: this.sqlTables[t] = rows），顶层播下的 9 个内置角色被空表盖掉。
+  // 结果就是建完账套 roles = 0，用户管理里没有角色可选。seedRoles 内部有 COUNT 判断，
+  // 重复调用安全。
+  try { if (typeof seedRoles === 'function') seedRoles(); } catch (e) {}
   if (!getMeta('initialized', false)) {
     tx(() => {
       // 单机版首次启动是空账套，不需要 writeAll（那是给演示数据/备份恢复用的）
@@ -265,6 +308,9 @@ window.XerpLocal = {
   init: xerpInit,
   isInitialized: xerpIsInitialized,
   ready: () => LDB.open(),
+  // 替换 WebDAV 的底层传输：单机模式下 fetch 发不了 PROPFIND（CORS/预检），
+  // 由 boot.js 注入安卓原生的实现；服务器模式不调用它，走原生 fetch。
+  setDavTransport: fn => { __davTransport = fn || null; },
 };
 })();   // IIFE 结束
 `);

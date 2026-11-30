@@ -759,6 +759,27 @@ html.mobile .zhj-set2 .set-swrow{display:flex;align-items:center;gap:12px;min-he
 html.mobile .zhj-set2 .set-swrow:last-child{border-bottom:none}
 html.mobile .zhj-set2 .set-swrow .tx{flex:1;min-width:0}
 html.mobile .zhj-set2 .set-swrow .tx b{display:block;font-size:16px;color:#333;font-weight:400}
+/* 标题后面那个展开箭头（只在「销售单自动发货」开启时出现），点了展开延迟设置 */
+html.mobile .zhj-set2 .set-swrow .tx b .set-arr{
+  display:inline-flex;align-items:center;justify-content:center;
+  width:20px;height:20px;margin-left:2px;vertical-align:-3px;
+  transition:transform .18s;
+}
+html.mobile .zhj-set2 .set-swrow .tx b .set-arr svg{
+  width:15px;height:15px;stroke:#b6bcc4;fill:none;stroke-width:2.2;
+  transition:stroke .18s;
+}
+html.mobile .zhj-set2 .set-swrow .tx b .set-arr.up{transform:rotate(180deg)}
+html.mobile .zhj-set2 .set-swrow .tx b .set-arr.up svg{stroke:var(--zhj)}
+/* 子项（延迟发货）：缩进 + 左侧竖线 + 浅底，看得出是从属于上面那项 */
+html.mobile .zhj-set2 .set-swrow.sub{
+  padding-left:30px;background:#fafbfc;
+  box-shadow:inset 3px 0 0 #e6ebf0;
+}
+html.mobile .zhj-set2 .set-swrow.sub .tx b{font-size:15px;color:#4a5058}
+html.mobile .zhj-set2 .set-swrow.sub .tx small{font-size:12px}
+html.mobile .zhj-set2 .set-swrow.sub .rv{color:var(--zhj);font-size:14px;flex:none}
+html.mobile .zhj-set2 .set-swrow.sub .ar{flex:none;width:7px;height:7px;border-right:1.5px solid #c8ced6;border-top:1.5px solid #c8ced6;transform:rotate(45deg);margin-left:2px}
 html.mobile .zhj-set2 .set-swrow .tx small{display:block;font-size:12.5px;color:#9aa3ad;margin-top:3px;line-height:1.45}
 html.mobile .zhj-set2 .set-swrow .tx small em{font-style:normal;color:var(--zhj);font-weight:600}
 html.mobile .zhj-set2 .ck-switch{flex:none;width:46px;height:27px;border-radius:14px;background:#d8dde3;position:relative;transition:background .18s;display:block;padding:0;border:none}
@@ -1116,6 +1137,15 @@ html.mobile .zhj-ck-foot2 .ok{flex:none;width:34%;height:52px;border:none;backgr
 .zhj-sheet{width:100%;background:#fff;animation:zhjUp .18s ease-out}
 @keyframes zhjUp{from{transform:translateY(100%)}to{transform:translateY(0)}}
 .zhj-sheet .zs-body{max-height:52vh;overflow-y:auto;background:#fff}
+/* 底部弹出的单项选择（延迟发货等）：一行一个，选中的打勾 */
+.zhj-sheet .zs-opt{
+  display:flex;align-items:center;justify-content:space-between;
+  padding:13px 14px;font-size:15px;color:#333;border-bottom:1px solid #f2f4f7;
+}
+.zhj-sheet .zs-opt:last-child{border-bottom:none}
+.zhj-sheet .zs-opt.on{color:var(--zhj)}
+.zhj-sheet .zs-opt i{font-style:normal;color:var(--zhj);font-size:15px}
+.zhj-sheet .zs-opt:active{background:#f6f9fb}
 .zhj-sheet .zs-row{display:flex;align-items:center;gap:10px;padding:14px 14px;border-bottom:1px solid #f0f2f5}
 .zhj-sheet .zs-del{flex:none;width:34px;height:34px;border:none;background:none;display:flex;align-items:center;justify-content:center}
 .zhj-sheet .zs-del svg{width:22px;height:22px;stroke:var(--zhj);fill:none;stroke-width:1.6}
@@ -1197,7 +1227,13 @@ html.mobile .zhj-dav .dav-hero .hstat>span{flex:1;display:flex;flex-direction:co
 html.mobile .zhj-dav .dav-hero .hstat b{font-size:17px;font-weight:600}
 html.mobile .zhj-dav .dav-hero .hstat em{font-style:normal;font-size:12px;opacity:.85}
 /* 分组标题 */
-html.mobile .zhj-dav .dav-grp{font-size:13px;color:#9aa3ad;padding:14px 26px 8px}
+html.mobile .zhj-dav .dav-grp{font-size:13px;color:#9aa3ad;padding:14px 26px 8px;display:flex;align-items:baseline;gap:8px}
+html.mobile .zhj-dav .dav-grp-tip{font-size:12px;color:#b9c1cb}
+/* 备份方式三选一的单选圈 */
+html.mobile .zhj-dav .ck-radio{width:22px;height:22px;border-radius:50%;border:1.5px solid #d3d9e0;display:flex;align-items:center;justify-content:center;flex:none;transition:.15s}
+html.mobile .zhj-dav .ck-radio.on{border-color:var(--zhj)}
+html.mobile .zhj-dav .ck-radio.on i{width:12px;height:12px;border-radius:50%;background:var(--zhj);display:block}
+html.mobile .zhj-dav .ck-radio:not(.on) i{display:none}
 /* 白卡片 + 行 */
 html.mobile .zhj-dav .dav-card{margin:0 12px;background:#fff;border-radius:10px;overflow:hidden;box-shadow:0 1px 3px rgba(15,23,42,.05)}
 html.mobile .zhj-dav .dav-row{display:flex;align-items:center;min-height:52px;padding:10px 16px;border-bottom:1px solid #f2f4f7;background:#fff}
@@ -1236,6 +1272,68 @@ html.mobile .zhj-dav .dav-file .fb small{display:block;font-size:12px;color:#9aa
 html.mobile .zhj-dav .dav-file .fop{flex:none;display:flex;gap:8px}
 html.mobile .zhj-dav .dav-file .fop button{height:30px;padding:0 12px;border-radius:15px;border:1px solid var(--zhj);background:#fff;color:var(--zhj);font-size:13.5px;font-family:inherit}
 html.mobile .zhj-dav .dav-file .fop button.del{border-color:#f0c4c4;color:#e05555}
+/* ===== 云端备份文件：时间筛选 / 勾选 / 分组 / 分页 / 批量删除 ===== */
+html.mobile .zhj-dav .dav-seg{
+  display:flex;gap:8px;padding:4px 12px 12px;overflow-x:auto;-webkit-overflow-scrolling:touch;
+  scrollbar-width:none;
+}
+html.mobile .zhj-dav .dav-seg::-webkit-scrollbar{display:none}
+html.mobile .zhj-dav .dav-seg b{
+  flex:none;padding:7px 15px;border-radius:16px;font-size:13.5px;font-weight:400;
+  background:#fff;color:#6b7280;border:1px solid #e6eaef;transition:.15s;
+}
+html.mobile .zhj-dav .dav-seg b.on{background:var(--zhj);color:#fff;border-color:var(--zhj)}
+/* 分组标题：全量包 xxxx-xx-xx xx:xx  |  N 个增量 */
+html.mobile .zhj-dav .dav-gsep{
+  display:flex;align-items:center;justify-content:space-between;gap:8px;
+  padding:10px 16px 8px;font-size:12.5px;color:#8e959e;background:#f7f9fb;
+  border-bottom:1px solid #eef1f5;
+}
+html.mobile .zhj-dav .dav-gsep span{color:#6b7280;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+html.mobile .zhj-dav .dav-gsep i{font-style:normal;color:#b6bcc4;flex:none}
+html.mobile .zhj-dav .dav-gsep.dim span{color:#a8b0b9}
+html.mobile .zhj-dav .dav-gsep.warn span{color:#e0a03a}
+/* 勾选框 */
+html.mobile .zhj-dav .dav-chk{
+  flex:none;width:22px;height:22px;border-radius:50%;border:1.5px solid #d5dbe2;
+  display:flex;align-items:center;justify-content:center;background:#fff;transition:.15s;
+}
+html.mobile .zhj-dav .dav-chk svg{width:13px;height:13px;stroke:#fff;fill:none;stroke-width:2.6;opacity:0;transition:.15s}
+html.mobile .zhj-dav .dav-chk.on{background:var(--zhj);border-color:var(--zhj)}
+html.mobile .zhj-dav .dav-chk.on svg{opacity:1}
+/* 类型小标签 */
+html.mobile .zhj-dav .dav-file .fb small .tag{
+  font-style:normal;display:inline-block;padding:1px 6px;border-radius:3px;
+  font-size:11px;line-height:1.5;margin-right:5px;
+}
+html.mobile .zhj-dav .dav-file .fb small .tag.full{background:#e8f6f9;color:#2aa8bb}
+html.mobile .zhj-dav .dav-file .fb small .tag.inc{background:#f2f4f7;color:#9099a3}
+/* 继续加载 / 到底了 */
+html.mobile .zhj-dav .dav-more{
+  margin:12px 12px 0;padding:13px;text-align:center;background:#fff;border-radius:10px;
+  font-size:13.5px;color:var(--zhj);
+}
+html.mobile .zhj-dav .dav-more:active{background:#f3f6fa}
+html.mobile .zhj-dav .dav-end{
+  margin:14px 0 0;text-align:center;font-size:12.5px;color:#b6bcc4;
+}
+/* 底部批量操作栏 */
+html.mobile .zhj-dav .dav-selbar{
+  position:fixed;left:0;right:0;bottom:0;z-index:60;
+  display:flex;align-items:center;justify-content:space-between;gap:10px;
+  padding:12px 16px calc(12px + env(safe-area-inset-bottom,0px));
+  background:#fff;border-top:1px solid #e9edf2;box-shadow:0 -2px 12px rgba(0,0,0,.06);
+}
+html.mobile .zhj-dav .dav-selbar>span{font-size:14px;color:#333}
+html.mobile .zhj-dav .dav-selbar>div{display:flex;gap:8px}
+html.mobile .zhj-dav .dav-sbtn{
+  height:34px;padding:0 14px;border-radius:17px;border:1px solid #dfe5ec;
+  background:#fff;color:#5c636b;font-size:13.5px;font-family:inherit;
+}
+html.mobile .zhj-dav .dav-sbtn.del{background:#fdecec;border-color:#f6d0d0;color:#e04b48}
+html.mobile .zhj-dav .dav-empty{
+  padding:56px 24px;text-align:center;color:#9aa3ad;font-size:13.5px;line-height:1.8;
+}
 html.mobile.order-mobile{padding-bottom:calc(70px + env(safe-area-inset-bottom,0))}
 html.mobile .zhj-ob-empty span{font-size:13px;color:#b6bcc4}
 /* 购物车行：图片 + 名称 / 数量：X 单位 / 价格：¥X   金额：¥X（照智慧记真机） */
@@ -2300,6 +2398,59 @@ html.mobile .zhj-kpi2 .kb{min-width:0}
 html.mobile .zhj-kpi2 .kb label{display:block;font-size:13px;color:#8e959e}
 html.mobile .zhj-kpi2 .kb b{display:block;font-size:20px;color:#2b2f33;font-weight:500;margin-top:5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 html.mobile .zhj-kpi2 .kb small{display:block;font-size:12px;color:#a8b0b9;margin-top:4px}
+/* ===== 报销管理（手机）：筛选条 + 卡片列表 ===== */
+html.mobile .exp-filter{padding:0 12px 10px}
+html.mobile .exp-search{
+  display:flex;align-items:center;gap:8px;height:40px;padding:0 12px;
+  background:#fff;border-radius:20px;margin-bottom:8px;
+}
+html.mobile .exp-search svg{width:17px;height:17px;stroke:#b6bcc4;fill:none;stroke-width:2;flex:none}
+html.mobile .exp-search input{
+  flex:1;min-width:0;border:none;outline:none;background:none;
+  font-size:14px;font-family:inherit;color:#333;
+}
+html.mobile .exp-search input::placeholder{color:#b6bcc4}
+html.mobile .exp-frow{display:flex;gap:8px}
+html.mobile .exp-frow select{
+  flex:1;min-width:0;height:38px;padding:0 10px;
+  background:#fff;border:1px solid #e6eaee;border-radius:8px;
+  font-size:13.5px;font-family:inherit;color:#5c636b;outline:none;
+  appearance:none;-webkit-appearance:none;
+  background-image:url("data:image/svg+xml;charset=utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M6 9l6 6 6-6' stroke='%23b6bcc4' stroke-width='2' fill='none'/%3E%3C/svg%3E");
+  background-repeat:no-repeat;background-position:right 8px center;background-size:15px;
+}
+html.mobile .exp-list{padding:0 12px}
+html.mobile .exp-card{
+  background:#fff;border-radius:10px;padding:14px 16px;margin-bottom:10px;
+}
+html.mobile .exp-card:active{background:#f7f9fb}
+html.mobile .exp-top{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:9px}
+html.mobile .exp-who{font-size:15.5px;color:#333;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+html.mobile .exp-who i{font-style:normal;font-size:12.5px;color:#9aa3ad;margin-left:6px}
+html.mobile .exp-st{flex:none;font-size:12px;padding:3px 9px;border-radius:11px}
+html.mobile .exp-st.t-amber{background:#fef4e3;color:#d18f18}
+html.mobile .exp-st.t-blue{background:#e8f4fd;color:#3d7fc4}
+html.mobile .exp-st.t-red{background:#fdeaea;color:#d9534f}
+html.mobile .exp-st.t-green{background:#e8f8ee;color:#2e9e5b}
+html.mobile .exp-st.t-gray{background:#f2f4f7;color:#9099a3}
+html.mobile .exp-mid{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin-bottom:9px}
+html.mobile .exp-reason{
+  flex:1;min-width:0;font-size:14.5px;color:#4a5058;line-height:1.45;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+}
+html.mobile .exp-amt{flex:none;font-size:17px;color:#2b2f33;font-weight:500}
+html.mobile .exp-bot{display:flex;align-items:center;justify-content:space-between;gap:10px}
+html.mobile .exp-meta{
+  flex:1;min-width:0;font-size:12.5px;color:#9aa3ad;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+}
+html.mobile .exp-thumb{
+  display:inline-block;margin-left:6px;padding:1px 5px;border-radius:3px;
+  background:#eef1f5;color:#8e959e;font-size:11px;
+}
+html.mobile .exp-thumb::before{content:'📎 '}
+html.mobile .exp-no{flex:none;font-size:12px;color:#b6bcc4}
+html.mobile .exp-empty{padding:70px 24px;text-align:center;color:#9aa3ad;font-size:13.5px;line-height:1.8}
 html.mobile .zhj-invtabs{display:flex;gap:8px;overflow-x:auto;padding:0 12px 12px;background:transparent}
 html.mobile .zhj-invtabs::-webkit-scrollbar{display:none}
 html.mobile .zhj-invtabs span{
@@ -2680,6 +2831,50 @@ html.mobile .m-body .form-grid>label.field>textarea,html.mobile .set-sub .form-g
 html.mobile .m-body .form-grid>label.field:has(textarea),html.mobile .set-sub .form-grid>label.field:has(textarea){align-items:flex-start}
 html.mobile .m-body .form-grid>label.field.span2,html.mobile .m-body .form-grid>label.field.span3,html.mobile .set-sub .form-grid>label.field.span2,html.mobile .set-sub .form-grid>label.field.span3{grid-column:auto}
 html.mobile .m-body .doc-info{grid-template-columns:1fr!important}
+/* ===== 手机端：报销单表单（新建/编辑） =====
+ * 电脑版是「标签左、输入右」的密集行式 + 明细表格，手机上会挤成一团。
+ * 这里把明细行改成一张张小卡片；长标签也放宽，不再把输入框压成窄条。
+ */
+html.mobile #xLines{display:block!important;width:100%!important}
+/* 整张明细表在手机上拆成块：外层 table / thead 全部塌掉，只留卡片。
+   （不用 :has()，老 WebView 不支持；JS 里给元素加了 exp-xlines-* 类名） */
+html.mobile .exp-xlines-wrap{display:block!important;overflow:visible!important;border:none!important;background:none!important;padding:0!important}
+html.mobile .exp-xlines-tbl{display:block!important;width:100%!important;border:none!important;background:none!important;table-layout:auto!important}
+html.mobile .exp-xlines-tbl thead{display:none!important}
+html.mobile .exp-xlines-tbl tbody{display:block!important;width:100%!important}
+html.mobile .exp-xlines-tbl tr{display:block!important;width:100%!important;border:none!important;background:none!important}
+html.mobile .exp-xlines-tbl td{display:block!important;width:100%!important;padding:0!important;border:none!important;background:none!important}
+html.mobile .exp-line{
+  background:#fff;border:1px solid #eef1f5;border-radius:10px;
+  padding:12px 14px 14px;margin-bottom:10px;position:relative;
+  width:100%!important;box-sizing:border-box!important;display:block!important;
+}
+html.mobile .exp-line .ln-cat{width:100%;margin-bottom:8px;box-sizing:border-box}
+html.mobile .exp-line .ln-row{display:flex;gap:8px;align-items:center}
+html.mobile .exp-line .ln-amt{flex:0 0 42%;min-width:0}
+html.mobile .exp-line .ln-note{flex:1;min-width:0}
+html.mobile .exp-line input{
+  width:100%;height:40px;border:1px solid #e6eaee;border-radius:8px;
+  padding:0 12px;font-size:15px;font-family:inherit;color:#333;
+  background:#fafbfc;outline:none;box-sizing:border-box;
+}
+html.mobile .exp-line input:focus{border-color:var(--zhj);background:#fff}
+html.mobile .exp-line input::placeholder{color:#b6bcc4}
+html.mobile .exp-line .ln-del{
+  position:absolute;right:10px;top:12px;width:26px;height:26px;
+  border:none;background:#fdeaea;border-radius:50%;
+  display:flex;align-items:center;justify-content:center;padding:0;
+}
+html.mobile .exp-line .ln-del svg{width:14px;height:14px;stroke:#e05555;fill:none;stroke-width:2}
+html.mobile #xLines .tbl{display:block}
+html.mobile #xLines thead{display:none}
+html.mobile #xLines tbody{display:block}
+html.mobile #xLines tr{display:block}
+html.mobile #xLines td{display:block;padding:0;border:none}
+html.mobile #xSum{font-size:21px;color:var(--zhj)}
+html.mobile .o-total{text-align:center;margin:16px 0}
+html.mobile .exp-img{width:76px!important;height:76px!important}
+html.mobile .m-body .form-grid>label.field>span{max-width:52%!important}
 /* 手机端：内容区左右不留白，白底铺满屏幕（智慧记列表是通栏的） */
 html.mobile .content{padding:0!important}
 html.mobile .card{margin:0!important;border-radius:0!important;border-left:none!important;border-right:none!important;box-shadow:none!important}
@@ -2689,8 +2884,7 @@ html.mobile .grid.g4,html.mobile .grid.g5,html.mobile .grid.g2,html.mobile .grid
 html.mobile .grid.g2,html.mobile .grid.g3,html.mobile .grid.g-2-1{grid-template-columns:1fr!important}
 html.mobile .grid.g2>.card,html.mobile .grid.g3>.card,html.mobile .grid.g-2-1>.card{min-width:0}
 /* 手机端：不用侧边菜单，汉堡换成返回箭头 */
-.m-back{display:none}
-html.mobile .topbar [data-act="toggleSide"]{display:none!important}
+.m-back{display:none}html.mobile .topbar [data-act="toggleSide"]{display:none!important}
 html.mobile .topbar .m-back{display:inline-flex!important;align-items:center;justify-content:center}
 html.mobile .sidebar,html.mobile .backdrop{display:none!important}
 html.mobile .app.open .sidebar{display:none!important}
@@ -3928,11 +4122,11 @@ function pageMore() {
           <div class="me-co">${esc(db.settings.company || '')}</div>
         </div>
       </div>
-      <div class="me-grid">${cells1.map(([id, l, icn, tone]) => `<a class="me-cell t-${tone}" data-act="go" data-id="${id}">
+      <div class="me-grid">${cells1.map(([id, l, icn, tone]) => `<a class="me-cell t-${tone}" data-act="mGo" data-id="${id}">
         <i>${ic(icn)}</i><span>${l}</span></a>`).join('')}</div>
-      <div class="me-grid">${cells2.map(([id, l, icn, tone]) => `<a class="me-cell t-${tone}" data-act="go" data-id="${id}">
+      <div class="me-grid">${cells2.map(([id, l, icn, tone]) => `<a class="me-cell t-${tone}" data-act="mGo" data-id="${id}">
         <i>${ic(icn)}</i><span>${l}</span></a>`).join('')}</div>
-      <div class="me-list">${listRows.map(([id, l, icn]) => `<a class="me-row" data-act="go" data-id="${id}">
+      <div class="me-list">${listRows.map(([id, l, icn]) => `<a class="me-row" data-act="mGo" data-id="${id}">
         <i>${ic(icn)}</i><span>${l}</span><span class="arrow"></span></a>`).join('')}</div>
       <div class="me-list">${dataRow}</div>
       <div class="me-foot">
@@ -4019,9 +4213,28 @@ function goMore(id) {
       ui.rptM = { type: 'staff', range: 'month', mk: monthKey(today()), more: false };
       go('reports');
     },
+    // 项目档案 → 库存管理页的「项目」tab（唯一真实入口，避免两套项目档案各改一半）
+    projects: () => { ui.invTab = 'projects'; go('inventory'); },
+    // 分类与单位 → 商品管理页的「分类单位」tab
+    mg: () => go('mg'),
+    // 销售统计 → 报表页的销售统计（本月销售额那一套整屏页）
+    salesstat: () => go('salesstat'),
+    // 功能列表 → 整屏功能清单（首页九宫格的可编辑全集）
+    funcs: () => go('funcs'),
     // 销售退货 / 采购退货：进明细页对应侧栏，并选中「退货单」tab
     salesReturns: () => jumpToDetail('sales', 'salesReturn'),
     purchaseReturns: () => jumpToDetail('purchase', 'purchaseReturn'),
+    // 扫码开单 → 直接进扫码开单流程（等同首页九宫格那一格）
+    scanNew: () => A.zhjScanNewOrder(),
+    // 库存查询 → 商品列表（不预设筛选，进来自己挑分类/状态）
+    // ⚠ 上面已有 stock → 库存页 stock tab；这里不要再定义同 key，否则会覆盖
+    // 库存预警 → 商品列表只看「预警」；点筛选条可以切到「缺货」
+    lowWarn: () => A.goFilter('products|stock|预警'),
+    // 资金流水 → 明细页「资金」标签的收入单
+    flow: () => (IS_MOBILE ? jumpToDetail('fund', 'income') : go('finance')),
+    // 账户 → 上面已有 accounts 映射（明细页资金 tab），这里不再重复定义
+    // 收付款 → 手机端落到明细页「资金」tab（那一页就是收款/付款流水），电脑端回销售页收付款标签
+    pay: () => (IS_MOBILE ? jumpToDetail('fund', 'income') : (() => { go('sales'); setTimeout(() => { const t = [...document.querySelectorAll('[data-act="tab"]')].find(x => /收款|付款/.test(x.textContent)); if (t) t.click(); }, 120); })()),
   };
   if (map[id]) return map[id]();
   go(id);
@@ -4851,11 +5064,19 @@ function pageInventory() {
         <div class="kc"><span class="ki t-blue">${ic('download')}</span><div class="kb"><label>本月入库</label><b>${num(sum(ml.filter(l => l.qty > 0 && !/^调拨/.test(l.kind)), l => l.qty))}</b></div></div>
         <div class="kc"><span class="ki t-amber">${ic('upload')}</span><div class="kb"><label>本月出库</label><b>${num(-sum(ml.filter(l => l.qty < 0 && !/^调拨/.test(l.kind)), l => l.qty))}</b></div></div>
       </div>
-      <div class="zhj-invtabs">
+      <div class="zhj-invtabs" id="invTabsBar">
         ${tabList.map(([k, l]) => `<span class="${k === ui.invTab ? 'on' : ''}" data-act="tab" data-id="invTab|${k}">${l}</span>`).join('')}
       </div>
       <div id="invCard" class="zhj-invcard"></div>
     </div>`;
+    // 从「我的 → 项目档案」等外部入口跳进来时，选中的 tab 可能在横向条的屏幕外，
+    // 这里把它滚到可见区域，避免用户以为跳错了页面
+    requestAnimationFrame(() => {
+      try {
+        const bar = document.querySelector('#invTabsBar'), on = bar && bar.querySelector('span.on');
+        if (bar && on) bar.scrollLeft = Math.max(0, on.offsetLeft - (bar.clientWidth - on.offsetWidth) / 2);
+      } catch (e) {}
+    });
   } else {
     $('#view').innerHTML = pageHead('库存管理', '实时库存、出入库单据、流水与盘点', head) + `
   <div class="grid g4 mb">
@@ -13870,16 +14091,6 @@ function pageReports() {
 }
 
 /* ================= 页面：设置 ================= */
-/* ================= 页面：问题反馈（留言发给作者，作者在官网后台回复） ================= */
-// 打赏：作者的微信收款码（已去掉收款人姓名），嵌在页面里，离线也能显示；完全自愿，不影响任何功能
-const WECHAT_PAY = 'data:image/jpeg;base64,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';
-function tipModal() {
-  openModal(`${modalHead('支持作者')}<div class="m-body" style="text-align:center">
-    <img src="${WECHAT_PAY}" alt="微信收款码" style="width:260px;max-width:70vw;height:auto;border-radius:12px;border:1px solid var(--border)">
-    <p style="margin:14px 0 6px;line-height:1.8">XLerp 全部功能免费。<br>打赏后请留下联系方式，我们将优先修改您的任务要求。</p>
-    <p class="sub-t" style="margin:0">如果喜欢，请打赏作者。</p>
-  </div><div class="m-foot"><button class="btn primary" data-act="closeModal">关闭，进入问题反馈</button></div>`, 'sm');
-}
 /* ================= 页面：WebDAV 备份 / 还原 ================= */
 let DAV = null;
 const davSize = n => n >= 1024 ** 2 ? (n / 1024 ** 2).toFixed(1) + ' MB' : n >= 1024 ? Math.ceil(n / 1024) + ' KB' : (n || 0) + ' B';
@@ -13919,24 +14130,48 @@ function davMobile() {
     <div class="zhj-ob-foot"><button class="btn" data-act="davTestM">测试连接</button><button class="btn ok" data-act="davBackupM">立即备份</button></div>
   </div>`;
   // 开关行每次重绘后都要重新绑定：draw() 会重建整个 #view，旧元素的 onclick 随 DOM 一起丢掉
+  // 保存一份配置（保留当前所有字段，只改传入的几项）
+  const davSaveCfg = async patch => {
+    const D = R.status; if (!D) return false;
+    const body = {
+      url: D.url || '', user: D.user || '', dir: D.dir || 'xerp-backup',
+      mode: D.mode || 'manual',
+      cronTimes: Array.isArray(D.cronTimes) ? D.cronTimes : [480, 720, 1200],
+      keep: +D.keep || 7,
+      incr: D.incr !== false,
+      liveGap: +D.liveGap || 30,
+      ...patch,
+    };
+    try {
+      await api('POST', '/api/webdav/config', body);
+      await reload();
+      return true;
+    } catch (e) { toast(e.message, 'error'); return false; }
+  };
   const bindDavSw = () => {
     document.querySelectorAll('[data-davsw]').forEach(el => {
       el.onclick = async () => {
         const D = R.status; if (!D) return;
         const key = el.dataset.davsw;
-        const next = { auto: !!D.auto, incr: D.incr !== false, live: !!D.live };
+        const next = { incr: D.incr !== false };
         next[key] = !next[key];
         const swEl = el.querySelector('.ck-switch');
         if (swEl) swEl.classList.toggle('on', next[key]);
-        const body = { url: D.url || '', user: D.user || '', dir: D.dir || 'xerp-backup',
-          keep: +D.keep || 7, times: +D.times || 1, fullEvery: +D.fullEvery || 1, ...next };
-        try {
-          await api('POST', '/api/webdav/config', body);
-          await reload();
-          toast(next[key] ? '已开启' : '已关闭', 'success');
-        } catch (e) {
+        if (!(await davSaveCfg({ incr: next.incr }))) {
           if (swEl) swEl.classList.toggle('on', !next[key]);
-          toast(e.message, 'error');
+          return;
+        }
+        toast(next.incr ? '已开启增量备份' : '已改为每次全量', 'success');
+      };
+    });
+    // 备份方式三选一
+    document.querySelectorAll('[data-davmode]').forEach(el => {
+      el.onclick = async () => {
+        const D = R.status; if (!D) return;
+        const mode = el.dataset.davmode;
+        if ((D.mode || 'manual') === mode) return;
+        if (await davSaveCfg({ mode })) {
+          toast('备份方式已改为「' + ({ manual: '手动', cron: '定时', live: '实时' }[mode]) + '」', 'success');
         }
       };
     });
@@ -13959,37 +14194,60 @@ function davMobile() {
       <div class="tx"><b>${label}</b>${desc ? `<small>${desc}</small>` : ''}</div>
       <span class="ck-switch${swOn(key) ? ' on' : ''}"><i></i></span>
     </div>`;
+    // 备份方式三选一（互斥）
+    const MODE_DEF = [
+      ['manual', '手动', '只在点「立即备份」时备份（每次都是全量）'],
+      ['cron', '定时', '每天在指定时刻自动备份'],
+      ['live', '实时', '数据一有变化就备份，间隔内合并成一次'],
+    ];
+    const curMode = D.mode || 'manual';
+    const modeRow = ([k, label, desc]) => `<div class="dav-sw" data-davmode="${k}">
+      <div class="tx"><b>${label}</b><small>${desc}</small></div>
+      <span class="ck-radio${curMode === k ? ' on' : ''}"><i></i></span>
+    </div>`;
+    const times = (D.cronTimes && D.cronTimes.length ? D.cronTimes : [480, 720, 1200])
+      .map(m => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'));
+    const modeText = { manual: '手动', cron: '定时 ' + times.length + ' 次/天', live: '实时' }[curMode] || '手动';
     $('#view').innerHTML = shell(`
       <div class="dav-hero">
         <div class="h1">${D.last ? '备份正常' : '还没有备份过'}</div>
-        <div class="h2">${D.last ? '上次 ' + esc(fmtTime(D.last)) + (D.live && D.liveCount ? ' · 今天已备份 ' + (+D.liveCount) + ' 次' : '') : '配好网盘地址后点下方「立即备份」'}</div>
+        <div class="h2">${D.last ? '上次 ' + esc(fmtTime(D.last)) + (curMode === 'live' && D.liveCount ? ' · 今天已备份 ' + (+D.liveCount) + ' 次' : '') : '配好网盘地址后点下方「立即备份」'}</div>
         <div class="hstat">
           <span><b>${files.length}</b><em>云端文件</em></span>
           <span><b>${+D.keep || 7}</b><em>保留天数</em></span>
-          <span><b>${D.live && D.auto ? '实时+定时' : D.live ? '实时' : D.auto ? (+D.times || 1) + '/天' : '手动'}</b><em>备份方式</em></span>
+          <span><b>${modeText}</b><em>备份方式</em></span>
         </div>
       </div>
-      ${D.error ? `<div class="dav-warn">${esc(D.error)}</div>` : ''}
+      ${D.error ? `<div class="dav-warn">${esc(D.error)}${D.errorAt ? ' · ' + esc(fmtTime(D.errorAt)) : ''}</div>` : ''}
       <div class="dav-grp">连接设置</div>
       <div class="dav-card">
         ${row('cloud', '服务器地址', esc(D.url || '未设置'), 'davEdit', 'url')}
         ${row('user', '用户名', esc(D.user || '未设置'), 'davEdit', 'user')}
         ${row('id', '密码', D.hasPass ? '••••••' : '未设置', 'davEdit', 'pass')}
-      </div>
-      <div class="dav-grp">备份策略</div>
-      <div class="dav-card">
         ${row('list', '备份目录', esc(D.dir || 'xerp-backup'), 'davEdit', 'dir')}
-        ${row('clock', '每天备份几次', (+D.times || 1) + ' 次', 'davEdit', 'times')}
-        ${row('calendar', '保留最近几天', (+D.keep || 7) + ' 天', 'davEdit', 'keep')}
-        ${row('refresh', '全量间隔', '每 ' + (+D.fullEvery || 1) + ' 天', 'davEdit', 'fullEvery')}
       </div>
-      <div class="dav-grp">自动备份</div>
+      <div class="dav-grp">备份方式<span class="dav-grp-tip">三选一</span></div>
+      <div class="dav-card">${MODE_DEF.map(modeRow).join('')}</div>
+      ${curMode === 'cron' ? `
+      <div class="dav-grp">备份时刻<span class="dav-grp-tip">24 小时制，最多 6 个</span></div>
       <div class="dav-card">
-        ${sw('定时备份', 'auto', D.auto ? `每天 ${+D.times || 1} 次，约每 ${Math.max(5, Math.round(24 * 60 / (+D.times || 1)))} 分钟一次` : '关闭时只在手动点击时备份')}
-        ${sw('增量备份', 'incr', D.incr !== false ? '只传变化的记录，数据没变就跳过' : '每次都是完整文件')}
-        ${sw('实时备份', 'live', D.live ? '数据一有变化就备份' + (D.liveLast ? '，最近 ' + esc(fmtTime(D.liveLast)) : '') + (+D.liveCount ? '，今天 ' + (+D.liveCount) + ' 次' : '') : '开启后任何操作约 25 秒内自动备份')}
+        ${times.map((t, i) => `<div class="dav-row" data-act="davTimeEdit" data-id="${i}">
+          <span class="ri">${ic('clock')}</span><label>时间点 ${i + 1}</label>
+          <span class="rv">${t}</span><span class="ar"></span></div>`).join('')}
+        ${times.length < 6 ? `<div class="dav-row" data-act="davTimeAdd">
+          <span class="ri">${ic('plus')}</span><label>添加时间点</label><span class="rv"></span><span class="ar"></span></div>` : ''}
+      </div>` : ''}
+      ${curMode === 'live' ? `
+      <div class="dav-grp">实时备份</div>
+      <div class="dav-card">
+        ${row('clock', '最小间隔', (+D.liveGap || 30) + ' 分钟', 'davEdit', 'liveGap')}
+      </div>` : ''}
+      <div class="dav-grp">备份内容</div>
+      <div class="dav-card">
+        ${sw('增量备份', 'incr', D.incr !== false ? '只传变化的记录；每天第一个备份仍是全量，没变化就跳过' : '每次都是完整文件（约 3.9 MB）')}
+        ${row('calendar', '保留最近几天', (+D.keep || 7) + ' 天', 'davEdit', 'keep')}
       </div>
-      ${D.live && D.liveError ? `<div class="dav-warn">实时备份出错：${esc(D.liveError)}${D.liveErrorAt ? ' · ' + esc(fmtTime(D.liveErrorAt)) : ''}</div>` : ''}
+      ${curMode === 'live' && D.liveError ? `<div class="dav-warn">实时备份出错：${esc(D.liveError)}${D.liveErrorAt ? ' · ' + esc(fmtTime(D.liveErrorAt)) : ''}</div>` : ''}
       <div class="dav-grp">备份文件</div>
       <div class="dav-card">
         ${row('download', '云端备份文件', files.length + ' 个', 'davFilesM')}
@@ -14002,7 +14260,12 @@ function davMobile() {
     R.loading = true;
     try { R.status = await api('GET', '/api/webdav/status'); R.err = ''; }
     catch (e) { R.err = e.message; }
-    R.loading = false; draw();
+    R.loading = false;
+    // 刷新时如果人正停在「云端备份文件」页，刷完要留在那一页，
+    // 否则会突然跳回 WebDAV 主页面（看起来像点了返回）
+    const onFiles = !!document.querySelector('.zhj-dav .dav-seg');
+    draw();
+    if (onFiles && A.davFilesM) { try { A.davFilesM(); } catch (e) {} }
   };
   window.__davMobile = { draw, reload, get D() { return R.status; } };
   draw();
@@ -14028,16 +14291,26 @@ function davDraw() {
         </div>
         <div class="grid g2" style="gap:12px">
           <label class="field"><span>备份目录</span><input id="davDir" value="${esc(DAV.dir || 'xerp-backup')}" placeholder="xerp-backup"></label>
-          <label class="field"><span>每天备份几次</span><input id="davTimes" type="number" min="1" max="24" value="${+DAV.times || 1}"></label>
+          <label class="field"><span>保留最近几天（1-10）</span><input id="davKeep" type="number" min="1" max="10" value="${+DAV.keep || 7}"></label>
         </div>
-        <div class="grid g2" style="gap:12px">
-          <label class="field"><span>保留最近几天（1-30）</span><input id="davKeep" type="number" min="1" max="30" value="${+DAV.keep || 7}"></label>
-          <label class="field"><span>每隔几天补一份全量（1-30）</span><input id="davFullEvery" type="number" min="1" max="30" value="${+DAV.fullEvery || 1}"></label>
+        <label class="field" style="margin-top:10px"><span>两次备份最小间隔（实时模式用）</span>
+          <select id="davLiveGap">
+            ${[[5, '5 分钟'], [10, '10 分钟'], [30, '30 分钟'], [60, '1 小时'], [120, '2 小时']].map(([v, l]) => `<option value="${v}" ${(+DAV.liveGap || 30) === v ? 'selected' : ''}>${l}</option>`).join('')}
+          </select>
+        </label>
+        <div class="field" style="margin-top:12px"><span>备份方式（三选一）</span>
+          <div style="display:flex;flex-direction:column;gap:6px;margin-top:6px">
+            ${[['manual', '手动', '只在点「立即备份」时备份，每次都是全量'],
+               ['cron', '定时', '每天在下面列出的时刻自动备份'],
+               ['live', '实时', '数据一有变化就备份，间隔内合并成一次']].map(([k, l, d]) =>
+              `<label class="chk"><input type="radio" name="davMode" value="${k}" ${(DAV.mode || 'manual') === k ? 'checked' : ''}>${l}<span class="sub-t" style="margin-left:8px">${d}</span></label>`).join('')}
+          </div>
         </div>
-        <label class="chk" style="margin-top:4px"><input type="checkbox" id="davAuto" ${DAV.auto ? 'checked' : ''}>开启定时备份（按上面「每天几次」自动跑）</label>
-        <label class="chk" style="margin-top:8px"><input type="checkbox" id="davIncr" ${DAV.incr !== false ? 'checked' : ''}>增量备份（只传变化的记录，数据没变就跳过）</label>
-        <label class="chk" style="margin-top:8px"><input type="checkbox" id="davLive" ${DAV.live ? 'checked' : ''}>实时备份（数据一有变化就备份，每天次数不限）</label>
-        <p class="sub-t" style="margin:4px 0 0 24px">勾上后，任何开单、改商品、改设置等操作都会在约 25 秒内（连续操作自动合并）触发一次备份，不再受上面「每天几次」的限制。数据没变化不会产生文件。保留份数、增量/全量策略仍按下面的设置。</p>
+        <label class="field" style="margin-top:10px"><span>定时时刻（24 小时制，逗号分隔，最多 6 个）</span>
+          <input id="davCronTimes" value="${esc(davTimesText(DAV.cronTimes))}" placeholder="08:00, 12:00, 20:00">
+        </label>
+        <label class="chk" style="margin-top:8px"><input type="checkbox" id="davIncr" ${DAV.incr !== false ? 'checked' : ''}>增量备份（只传变化的记录；每天第一个备份仍是全量，没变化就跳过）</label>
+        <p class="sub-t" style="margin:4px 0 0 24px">实时模式：数据变动后约 25 秒触发（连续操作自动合并），距上次备份不足「最小间隔」时等到时间满了再传一次，改动不会丢。定时模式：关机期间错过的时刻，开机后补一次（数据没变则不补）。</p>
         <div style="display:flex;gap:8px;margin-top:14px;flex-wrap:wrap">
           <button class="btn primary" data-act="davSave">${ic('check')}保存设置</button>
           <button class="btn" data-act="davTest">${ic('plug')}测试连接</button>
@@ -14048,10 +14321,11 @@ function davDraw() {
       <div class="card"><div class="card-head"><h3>备份状态</h3></div><div class="card-body">
         <div class="setting-row"><div class="sr-group"><b>上次备份</b><small>${DAV.last ? esc(fmtTime(DAV.last)) : '还没有备份过'}</small></div><span class="badge ${DAV.last ? 'green' : 'orange'}">${DAV.last ? '正常' : '未备份'}</span></div>
         <div class="setting-row"><div class="sr-group"><b>云端文件</b><small>目录 <code>${esc(DAV.dir || 'xerp-backup')}</code>，保留最近 ${+DAV.keep || 7} 天</small></div><span class="badge blue">${files.length} 个文件</span></div>
-        <div class="setting-row"><div class="sr-group"><b>定时备份</b><small>${DAV.auto ? `每天 ${+DAV.times || 1} 次，约每 ${Math.max(5, Math.round(24 * 60 / (+DAV.times || 1)))} 分钟一次` : '未开启'}</small></div><span class="badge ${DAV.auto ? 'green' : ''}">${DAV.auto ? '已开启' : '未开启'}</span></div>
-        <div class="setting-row"><div class="sr-group"><b>实时备份</b><small>${DAV.live ? `数据一有变化就备份（约 25 秒合并一次）${DAV.liveLast ? '，最近 ' + esc(fmtTime(DAV.liveLast)) : ''}${+DAV.liveCount ? '，今天 ' + (+DAV.liveCount) + ' 次' : ''}` : '未开启'}</small></div><span class="badge ${DAV.live ? (DAV.liveError ? 'red' : 'green') : ''}">${DAV.live ? (DAV.liveError ? '出错' : '已开启') : '未开启'}</span></div>
-        ${DAV.live && DAV.liveError ? `<div class="setting-row"><div class="sr-group"><b>实时备份错误</b><small>${esc(DAV.liveError)}${DAV.liveErrorAt ? ' · ' + esc(fmtTime(DAV.liveErrorAt)) : ''}</small></div></div>` : ''}
-        <div class="setting-row"><div class="sr-group"><b>备份方式</b><small>${DAV.incr !== false ? `增量优先，每 ${+DAV.fullEvery || 1} 天补一份全量` : '每次都是全量'}</small></div><span class="badge ${DAV.incr !== false ? 'purple' : ''}">${DAV.incr !== false ? '增量' : '全量'}</span></div>
+        <div class="setting-row"><div class="sr-group"><b>备份方式</b><small>${({ manual: '手动：只在点「立即备份」时备份（全量）', cron: '定时：每天 ' + davTimesText(DAV.cronTimes) + ' 各备份一次', live: '实时：数据变动后备份，最小间隔 ' + (+DAV.liveGap || 30) + ' 分钟' })[DAV.mode || 'manual']}</small></div><span class="badge ${DAV.mode === 'cron' || DAV.mode === 'live' ? 'green' : ''}">${({ manual: '手动', cron: '定时', live: '实时' })[DAV.mode || 'manual']}</span></div>
+        ${DAV.mode === 'cron' ? `<div class="setting-row"><div class="sr-group"><b>定时时刻</b><small>${esc(davTimesText(DAV.cronTimes))}（24 小时制）</small></div><span class="badge blue">${(DAV.cronTimes || []).length} 个</span></div>` : ''}
+        ${DAV.mode === 'live' ? `<div class="setting-row"><div class="sr-group"><b>实时备份</b><small>${DAV.liveLast ? '最近 ' + esc(fmtTime(DAV.liveLast)) : '还没有触发过'}${+DAV.liveCount ? '，今天 ' + (+DAV.liveCount) + ' 次' : ''}</small></div><span class="badge ${DAV.liveError ? 'red' : 'green'}">${DAV.liveError ? '出错' : '已开启'}</span></div>` : ''}
+        ${DAV.mode === 'live' && DAV.liveError ? `<div class="setting-row"><div class="sr-group"><b>实时备份错误</b><small>${esc(DAV.liveError)}${DAV.liveErrorAt ? ' · ' + esc(fmtTime(DAV.liveErrorAt)) : ''}</small></div></div>` : ''}
+        <div class="setting-row"><div class="sr-group"><b>备份内容</b><small>${DAV.incr !== false ? '增量优先：每天第一个备份是全量，之后只传变化，没变化就跳过' : '每次都是完整文件（约 3.9 MB）'}</small></div><span class="badge ${DAV.incr !== false ? 'purple' : ''}">${DAV.incr !== false ? '增量' : '全量'}</span></div>
         <div style="display:flex;gap:8px;margin-top:14px;flex-wrap:wrap">
           <button class="btn primary" data-act="davBackup">${ic('upload')}立即备份</button>
           <button class="btn" data-act="backup">${ic('download')}下载到本机</button>
@@ -14074,12 +14348,14 @@ function davForm() {
 }
 async function davSave(silent) {
   const val = id => { const el = document.getElementById(id); return el ? el.value.trim() : ''; };
+  const modeEl = document.querySelector('input[name="davMode"]:checked');
   const body = {
     url: val('davUrl'), user: val('davUser'), dir: val('davDir') || 'xerp-backup',
-    keep: +val('davKeep') || 7, times: +val('davTimes') || 1, fullEvery: +val('davFullEvery') || 1,
-    auto: !!(document.getElementById('davAuto') || {}).checked,
+    keep: +val('davKeep') || 7,
+    liveGap: +val('davLiveGap') || 30,
+    mode: modeEl ? modeEl.value : 'manual',
+    cronTimes: parseDavTimes(val('davCronTimes')),
     incr: !!(document.getElementById('davIncr') || {}).checked,
-    live: !!(document.getElementById('davLive') || {}).checked,
   };
   const p = document.getElementById('davPass');
   if (p && p.value) body.pass = p.value;
@@ -14088,6 +14364,25 @@ async function davSave(silent) {
     if (!silent) toast('设置已保存', 'success');
     return true;
   } catch (e) { toast(e.message, 'error'); return false; }
+}
+// 分钟数组 → "08:00, 12:00, 20:00"
+function davTimesText(arr) {
+  const a = (Array.isArray(arr) && arr.length ? arr : [480, 720, 1200]);
+  return a.map(m => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0')).join(', ');
+}
+// "08:00, 12:00" → [480, 720]，去重排序，最多 6 个
+function parseDavTimes(str) {
+  const out = [];
+  for (const raw of String(str || '').split(/[,，\s]+/)) {
+    const t = raw.trim();
+    if (!/^\d{1,2}:\d{2}$/.test(t)) continue;
+    const [h, m] = t.split(':').map(Number);
+    if (h > 23 || m > 59) continue;
+    const n = h * 60 + m;
+    if (!out.includes(n)) out.push(n);
+  }
+  out.sort((a, b) => a - b);
+  return out.slice(0, 6);
 }
 async function davTest() {
   try {
@@ -14107,64 +14402,6 @@ async function davBackup(full) {
     await davLoad();
   } catch (e) { toast(e.message, 'error'); }
 }
-function pageFeedback() {
-  $('#view').innerHTML = pageHead('问题反馈', '遇到问题或有建议，直接留言给作者；作者的回复会显示在这里', `<button class="btn" data-act="tipOpen">${ic('coin')}打赏作者</button>`) + `
-  <div class="grid g-2-1" style="align-items:start">
-    <div class="card"><div class="card-head"><h3>我的留言</h3><button class="btn sm" id="fbReload">${ic('refresh')}刷新回复</button></div><div class="card-body" id="fbList"><div class="empty">加载中…</div></div></div>
-    <div><div class="card"><div class="card-head"><h3>给作者留言</h3></div><div class="card-body">
-      <label class="field"><span>留言内容 <i>*</i></span><textarea id="fbText" rows="6" maxlength="2000" placeholder="遇到了什么问题？在哪个页面、做了什么操作？有截图里的报错文字也可以贴上来。也欢迎提功能建议。"></textarea></label>
-      <div style="display:flex;align-items:center;gap:10px;margin-top:10px;flex-wrap:wrap"><label class="btn sm">${ic('upload')}添加截图<input type="file" id="fbShot" accept="image/*" hidden></label><span class="sub-t">也可以直接在留言框里粘贴截图，自动压缩后随留言发送</span></div>
-      <div id="fbShotPrev" style="display:none;margin-top:10px;position:relative"><img style="max-width:100%;max-height:180px;border-radius:8px;border:1px solid var(--border)"><button class="btn sm danger-text" id="fbShotDel" style="position:absolute;right:6px;top:6px">移除</button></div>
-      <label class="field" style="margin-top:12px"><span>称呼（可选）</span><input id="fbNick" maxlength="30" placeholder="怎么称呼你，公开时显示这个名字"></label>
-      <label class="field" style="margin-top:12px"><span>联系方式（可选，只有作者能看到）</span><input id="fbContact" maxlength="100" placeholder="微信 / 手机 / 邮箱，方便作者联系你"></label>
-      <label class="chk" style="margin-top:12px"><input type="checkbox" id="fbPub">允许作者把这条留言和回复公开到官网（不含联系方式）</label>
-      <p class="sub-t" style="margin-top:10px">留言会附带软件版本号和系统类型，不含公司名、商品、单据等业务数据。需要这台设备能联网。</p>
-      <div style="margin-top:14px;text-align:right"><button class="btn primary" id="fbSend">${ic('check')}发送留言</button></div>
-    </div></div></div>
-  </div>`;
-  tipModal();
-  let fbShotData = '';
-  const setShot = async f => {
-    if (!f || !/^image\//.test(f.type || '')) return;
-    try {
-      fbShotData = await shrinkImage(f, 1200, 700000);
-      const box = $('#fbShotPrev'); box.style.display = '';
-      box.querySelector('img').src = fbShotData;
-    } catch (e) { toast(e.message || '无法读取截图', 'error'); }
-  };
-  $('#fbShot').onchange = e => setShot(e.target.files[0]);
-  $('#fbText').addEventListener('paste', e => {
-    const f = [...(e.clipboardData?.items || [])].find(x => x.type.startsWith('image/'))?.getAsFile();
-    if (f) { e.preventDefault(); setShot(f); }
-  });
-  $('#fbShotDel').onclick = () => { fbShotData = ''; $('#fbShot').value = ''; $('#fbShotPrev').style.display = 'none'; };
-  const draw = r => {
-    const box = $('#fbList'); if (!box) return;
-    box.innerHTML = (r.error ? `<p class="sub-t" style="margin-bottom:10px;color:var(--orange)">${esc(r.error)}，下面是本机保存的留言</p>` : '') + (r.list.length ? r.list.map(f => `<div class="fb-item">
-      <div class="fb-meta"><span>${esc(f.at)}</span><span>${esc(f.by || '')}</span>${badge(f.reply ? '已回复' : '待回复', f.reply ? 'green' : 'orange')}${f.public ? badge('已公开到官网', 'blue plain') : ''}</div>
-      <div class="fb-text">${esc(f.text)}</div>
-      ${f.image ? `<img src="${esc(f.image)}" alt="留言截图" style="max-width:100%;max-height:260px;border-radius:8px;border:1px solid var(--border);margin-top:8px">` : ''}
-      ${f.reply ? `<div class="fb-reply"><b>作者回复</b><span class="sub-t">${esc(f.replied)}</span><div class="fb-text">${esc(f.reply)}</div></div>` : ''}</div>`).join('')
-      : `<div class="empty">${emptySvg}<p>还没有留言。遇到问题或有想要的功能，直接在右边写给作者。</p></div>`);
-    db.settings.feedbackUnread = 0;
-    const nb = document.querySelector('.nav-item[data-id=feedback] .nav-badge'); if (nb) nb.remove();
-  };
-  const load = () => api('GET', '/api/feedback').then(draw).catch(e => { if ($('#fbList')) $('#fbList').innerHTML = `<div class="empty">${esc(e.message)}</div>`; });
-  $('#fbReload').onclick = load;
-  $('#fbSend').onclick = async () => {
-    const text = $('#fbText').value.trim();
-    if (!text) return toast('请填写留言内容', 'error');
-    const b = $('#fbSend'); b.disabled = true;
-    try {
-      await api('POST', '/api/feedback', {text, nick:$('#fbNick').value.trim(), contact:$('#fbContact').value.trim(), allowPublic:$('#fbPub').checked, ...(fbShotData ? {image:fbShotData} : {})});
-      $('#fbText').value = ''; fbShotData = ''; $('#fbShot').value = ''; $('#fbShotPrev').style.display = 'none'; toast('留言已发送，作者回复后会显示在左边', 'success'); load();
-    } catch (e) { toast(e.message, 'error'); }
-    b.disabled = false;
-  };
-  load();
-}
-/* ---------- 版本更新：只检查 + 下载，安装由用户自己确认 ---------- */
-const updSize = n => n >= 1024 * 1024 ? (n / 1024 / 1024).toFixed(1) + ' MB' : Math.max(1, Math.ceil(n / 1024)) + ' KB';
 function updateHint(r) {
   if (r.kind === 'fpk') return `安装包已保存到 NAS：<code>${esc(r.path)}</code><br>打开飞牛「应用中心 → 手动安装」：能浏览到 NAS 文件就选「从 NAS 添加」；看不到就点「浏览器下载」保存到电脑后上传。应用中心会保留数据；安装前请确认已备份。`;
   if (r.kind === 'exe') return `安装包已保存到：<code>${esc(r.path)}</code><br>双击运行安装程序，它会停止旧服务并覆盖升级；数据目录 <code>%ProgramData%\\XERP</code> 不变。`;
@@ -14436,6 +14673,9 @@ function setMobileHome(keepScroll) {
 /* 手机端设置二级页：统一外壳（返回 + 标题），内容复用电脑端那套卡片 */
 function setSubPage(key) {
   document.documentElement.classList.add('zhj-set2-page');
+  // 从「开单规则」切到别的子页时，把这两处展开状态收起来，
+  // 下次再进来就是默认收起的样子
+  if (ui.setSub && ui.setSub !== key) { ui.autoShipOpenOnce = false; ui.autoCompleteOpenOnce = false; }
   ui.setSub = key;
   const st = db.settings;
   const T = {
@@ -14480,7 +14720,13 @@ function setSubPage(key) {
 function bindSetSwitches(key) {
   const st = db.settings;
   const put = async (patch, okMsg) => {
-    try { await api('PUT', '/api/settings', patch); await reload(); toast(okMsg || '已保存', 'success'); }
+    try {
+      await api('PUT', '/api/settings', patch);
+      await reload();
+      // 存完要重画这一段：开关状态、箭头显隐都依赖新的设置值
+      if (ui.setSub === key) setSubPage(key);
+      toast(okMsg || '已保存', 'success');
+    }
     catch (e) { toast(e.message, 'error'); setSubPage(key); }
   };
   document.querySelectorAll('[data-setsw]').forEach(el => {
@@ -14498,7 +14744,53 @@ function bindSetSwitches(key) {
         cur[k === 'apIn' ? 'in' : 'out'] = on;
         await put({ docApprove: cur }); return;
       }
+      // 开关关掉时把展开状态也收起来，免得下次打开一片空白
+      if (k === 'autoShip' && on) ui.autoShipOpenOnce = false;
+      if (k === 'autoComplete' && on) ui.autoCompleteOpenOnce = false;
       await put({ [k]: !on });
+    };
+  });
+  // 自动发货那一行的展开箭头：点它只切展开，不动开关
+  document.querySelectorAll('[data-shiparr]').forEach(el => {
+    el.onclick = e => {
+      e.stopPropagation();                      // 别触发外层的开关切换
+      const isOpen = el.classList.contains('up');
+      ui.autoShipOpenOnce = !isOpen;            // 当前展开→收起，当前收起→展开
+      setSubPage('orderRule');                  // 重新渲染这一段
+    };
+  });
+  // 自动完成那一行的展开箭头：同上
+  document.querySelectorAll('[data-completearr]').forEach(el => {
+    el.onclick = e => {
+      e.stopPropagation();
+      const isOpen = el.classList.contains('up');
+      ui.autoCompleteOpenOnce = !isOpen;
+      setSubPage('orderRule');
+    };
+  });
+  document.querySelectorAll('[data-setdelay]').forEach(el => {
+    el.onclick = () => {
+      const cur = Math.round(Number(db.settings.autoShipDelay) || 0);
+      const OPTS = [[0, '立即'], [10, '10 分钟'], [30, '30 分钟'], [60, '1 小时'], [120, '2 小时'], [240, '4 小时'], [720, '12 小时'], [1440, '24 小时']];
+      const m = document.createElement('div');
+      m.className = 'zhj-sheet-mask';
+      m.innerHTML = `<div class="zhj-sheet">
+        <div class="zs-hd">延迟发货</div>
+        <div class="zs-sub" style="padding:0 16px 10px;font-size:12.5px;color:#9aa3ad;line-height:1.6">
+          保存销售单后先留在「待发货」，到设定时间才自动发货。<br>这段时间里可以改单加货，改一次重新计时。
+        </div>
+        <div style="padding:0 12px 12px">${OPTS.map(([v, l]) => `<div class="zs-opt ${cur === v ? 'on' : ''}" data-v="${v}">${l}${cur === v ? '<i>✓</i>' : ''}</div>`).join('')}</div>
+        <div class="zs-foot"><button data-cancel="1">取消</button></div>
+      </div>`;
+      document.body.appendChild(m);
+      m.onclick = async e => {
+        if (e.target === m || e.target.dataset.cancel) { m.remove(); return; }
+        const pick = e.target.closest('[data-v]');
+        if (!pick) return;
+        const v = +pick.dataset.v;
+        m.remove();
+        await put({ autoShipDelay: v }, v ? `已设为 ${delayLabel(v)}后发货` : '已设为立即发货');
+      };
     };
   });
   document.querySelectorAll('[data-setcost]').forEach(el => {
@@ -14524,9 +14816,23 @@ function bindSetSwitches(key) {
   };
 }
 /* ===== 手机端设置二级页的内容块（都用行式卡片，好点好改） ===== */
+// 延迟发货的时间文案：0 显示「立即」，60 显示「1 小时」
+function delayLabel(min) {
+  const n = Math.round(Number(min) || 0);
+  if (!n) return '立即';
+  if (n < 60) return n + ' 分钟';
+  if (n === 60) return '1 小时';
+  if (n % 60 === 0) return (n / 60) + ' 小时';
+  return Math.floor(n / 60) + ' 小时 ' + (n % 60) + ' 分钟';
+}
 // 开单规则：6 项，每项一行「标题 + 说明 + 开关」，拨动即保存
 function setOrderRule(body) {
   const st = db.settings;
+  // 展开状态：点箭头时置 true，渲染时读一次。渲染完不清零——
+  // 清零交给「离开这个页面」时做（见 resetOrderRuleState），
+  // 这样点箭头触发的重渲染不会自己把状态抹掉。
+  const shipOpen = !!ui.autoShipOpenOnce;
+  const completeOpen = !!ui.autoCompleteOpenOnce;
   const SW = [
     ['autoShip', '销售单自动发货', '保存后直接扣库存，不经过「待发货」；想分批发货就先关掉', !!st.autoShip],
     ['allowNegStock', '允许负库存', '出库时不再校验库存够不够，卖了就卖', !!st.allowNegStock],
@@ -14536,22 +14842,36 @@ function setOrderRule(body) {
     ['apOut', '出库单自动审核', '新开的出库单保存后直接生效并改库存', !(st.docApprove || {}).out],
   ];
   body.innerHTML = `<div class="set-sec">
-    ${SW.map(([k, t, d, on]) => `<div class="set-swrow" data-setsw="${k}">
-      <div class="tx"><b>${t}</b><small>${d}</small></div>
-      <span class="ck-switch${on ? ' on' : ''}"><i></i></span>
-    </div>`).join('')}
+    ${SW.map(([k, t, d, on]) => {
+      // 「销售单自动发货」单独处理：右侧加一个展开箭头，点开才显示延迟设置
+      if (k !== 'autoShip') {
+        return `<div class="set-swrow" data-setsw="${k}">
+          <div class="tx"><b>${t}</b><small>${d}</small></div>
+          <span class="ck-switch${on ? ' on' : ''}"><i></i></span>
+        </div>`;
+      }
+      const open = shipOpen;
+      return `<div class="set-swrow has-more${on ? ' can-open' : ''}" data-setsw="${k}">
+          <div class="tx"><b>${t}${on ? `<span class="set-arr${open ? ' up' : ''}" data-shiparr="1"><svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></span>` : ''}</b><small>${d}</small></div>
+          <span class="ck-switch${on ? ' on' : ''}"><i></i></span>
+        </div>
+        ${on && open ? `<div class="set-swrow sub" data-setdelay="1">
+          <div class="tx"><b>延迟发货</b><small>保存后先留在「待发货」，到点再自动发货；这段时间可以改单加货</small></div>
+          <span class="rv">${delayLabel(st.autoShipDelay)}</span>
+          <span class="ar"></span>
+        </div>` : ''}`;
+    }).join('')}
   </div>
   <div class="set-sec">
-    <div class="set-swrow" data-setsw="autoComplete" style="border-bottom:1px solid #f2f4f7">
-      <div class="tx"><b>销售单自动完成</b><small>已发货 + 已付清 + 无退货，满 <em>${esc(st.autoCompleteDays != null ? st.autoCompleteDays : 30)}</em> 天后自动置为「已完成」</small></div>
+    <div class="set-swrow has-more${st.autoComplete ? ' can-open' : ''}" data-setsw="autoComplete">
+      <div class="tx"><b>销售单自动完成${st.autoComplete ? `<span class="set-arr${completeOpen ? ' up' : ''}" data-completearr="1"><svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></span>` : ''}</b><small>已发货 + 已付清 + 无退货，满 <em>${esc(st.autoCompleteDays != null ? st.autoCompleteDays : 30)}</em> 天后自动置为「已完成」</small></div>
       <span class="ck-switch${st.autoComplete ? ' on' : ''}"><i></i></span>
     </div>
-    <div class="set-row" data-act="setEditDays">
-      <span class="ri">${ic('calendar')}</span>
+    ${st.autoComplete && completeOpen ? `<div class="set-swrow sub" data-act="setEditDays">
       <div class="tx"><b>完成天数</b><small>开单日距今满这么多天</small></div>
       <span class="rv">${esc(st.autoCompleteDays != null ? st.autoCompleteDays : 30)} 天</span>
       <span class="ar"></span>
-    </div>
+    </div>` : ''}
   </div>
   <div class="set-note">拨动开关立即生效。「采购单自动审核」「入库/出库单自动审核」打勾 = 不需要审核。</div>`;
 }
@@ -15097,7 +15417,14 @@ function pageSettings() {
     </div></div>
     <div class="card" style="margin-top:16px"><div class="card-head"><h3>开单规则</h3><span class="sub-t">保存后立即生效</span></div><div class="card-body">
       <label class="chk" style="margin-bottom:6px"><input type="checkbox" id="autoShip" ${st.autoShip ? 'checked' : ''}>销售单保存后自动发货（直接扣库存，不经过「待发货」）</label>
-      <p class="sub-t" style="margin:0 0 16px 24px">开启后，新建销售单一保存就按全部数量生成出库单并扣库存，状态直接是「已发货」。想分批发货时先把这项关掉。库存不足或序列号没登记时会自动留在「待发货」，不会丢单。</p>
+      <p class="sub-t" style="margin:0 0 10px 24px">开启后，新建销售单一保存就按全部数量生成出库单并扣库存，状态直接是「已发货」。想分批发货时先把这项关掉。库存不足或序列号没登记时会自动留在「待发货」，不会丢单。</p>
+      ${st.autoShip ? `<div class="toolbar" style="margin:0 0 16px 24px;gap:10px;align-items:center">
+        <span style="font-size:13px;color:var(--muted)">延迟发货</span>
+        <select id="autoShipDelay" style="height:32px;border:1px solid #dfe4ea;border-radius:6px;padding:0 8px;font-size:13px;background:#fff">
+          ${[[0, '立即'], [10, '10 分钟'], [30, '30 分钟'], [60, '1 小时'], [120, '2 小时'], [240, '4 小时'], [720, '12 小时'], [1440, '24 小时']].map(([v, l]) => `<option value="${v}" ${Math.round(+st.autoShipDelay || 0) === v ? 'selected' : ''}>${l}</option>`).join('')}
+        </select>
+        <span class="sub-t" style="margin:0">保存后先留在「待发货」，到点才自动发货；这段时间可以改单加货，改一次重新计时</span>
+      </div>` : ''}
       <label class="chk" style="margin-bottom:6px"><input type="checkbox" id="allowNegStock" ${st.allowNegStock ? 'checked' : ''}>允许负库存（出库时不再校验库存够不够，卖了就卖）</label>
       <p class="sub-t" style="margin:0 0 16px 24px">开启后，销售发货、其他出库单、采购退货都能超出当前库存出库，库存会变成负数。成本按当前成本结转，批次不足的记成「（无批次）」。序列号管理的商品仍然要登记足量序列号。</p>
       <label class="chk" style="margin-bottom:6px"><input type="checkbox" id="purchaseApprove" ${st.purchaseApprove === false ? 'checked' : ''}>采购单自动审核（打勾后新建进货单直接是「已审核」，可马上入库）</label>
@@ -15369,6 +15696,77 @@ function pageExpenses() {
   if (ui.expTab === 'adv') {
     drawAdvanceCard(card);
   } else if (ui.expTab === 'list') {
+    // 手机端：卡片式列表（不用电脑版表格，手机上横着挤不下）
+    if (IS_MOBILE) {
+      if (!ui.expFilter) ui.expFilter = { st: '', month: '', q: '' };
+      const F = ui.expFilter;
+      const me = ME ? ME.name : '';
+      let list = (db.expenses || []).filter(o => o.status !== '已作废' || F.st === '已作废');
+      if (F.st) list = list.filter(o => o.status === F.st);
+      if (F.month) list = list.filter(o => monthKey(o.date) === F.month);
+      const q = String(F.q || '').trim().toLowerCase();
+      if (q) list = list.filter(o => (o.no + o.applicant + (o.dept || '') + o.reason).toLowerCase().includes(q));
+      list = list.slice().sort((a, b) => String(b.date + (b.time || '')).localeCompare(String(a.date + (a.time || ''))));
+
+      const STATUS_TONE = { '待审批': 'amber', '已批准': 'blue', '已驳回': 'red', '已付款': 'green', '已作废': 'gray' };
+      const months = lastMonths(12).reverse();
+
+      const card1 = o => {
+        const tone = STATUS_TONE[o.status] || 'gray';
+        const thumb = (o.imgs || []).length
+          ? `<span class="exp-thumb">${(o.imgs || []).length}</span>`
+          : '';
+        return `<div class="exp-card" data-act="expView" data-id="${o.id}">
+          <div class="exp-top">
+            <span class="exp-who">${esc(o.applicant)}${o.dept ? `<i>${esc(o.dept)}</i>` : ''}</span>
+            <span class="exp-st t-${tone}">${esc(o.status)}</span>
+          </div>
+          <div class="exp-mid">
+            <span class="exp-reason">${esc(o.reason)}</span>
+            <b class="exp-amt">${money(o.amount)}</b>
+          </div>
+          <div class="exp-bot">
+            <span class="exp-meta">${esc(o.date)}${o.time ? ' ' + esc(o.time) : ''} · ${esc(expCatText(o))}${thumb}</span>
+            <span class="exp-no">${esc(o.no)}</span>
+          </div>
+        </div>`;
+      };
+
+      card.innerHTML = `
+        <div class="exp-filter">
+          <div class="exp-search">${ic('search')}<input id="expQ" placeholder="搜索单号 / 报销人 / 事由" value="${esc(F.q || '')}"></div>
+          <div class="exp-frow">
+            <select id="expFst">
+              <option value="">全部状态</option>
+              ${Object.keys(EXP_STATUS).map(k => `<option value="${k}" ${F.st === k ? 'selected' : ''}>${k}</option>`).join('')}
+            </select>
+            <select id="expFmon">
+              <option value="">全部月份</option>
+              ${months.map(x => `<option value="${x}" ${F.month === x ? 'selected' : ''}>${x}</option>`).join('')}
+            </select>
+          </div>
+        </div>
+        ${list.length
+          ? `<div class="exp-list">${list.map(card1).join('')}</div>`
+          : `<div class="exp-empty">${q || F.st || F.month ? '没有符合条件的报销单' : '还没有报销单，点右上角「+」新建'}</div>`}
+      `;
+
+      // 搜索：输入即筛选（去抖）
+      const qi = $('#expQ');
+      if (qi) {
+        let t = null;
+        qi.oninput = () => {
+          clearTimeout(t);
+          t = setTimeout(() => { ui.expFilter.q = qi.value; pageExpenses(); }, 250);
+        };
+      }
+      const st = $('#expFst');
+      if (st) st.onchange = () => { ui.expFilter.st = st.value; pageExpenses(); };
+      const mo = $('#expFmon');
+      if (mo) mo.onchange = () => { ui.expFilter.month = mo.value; pageExpenses(); };
+      return;
+    }
+
     const people = [...new Set(E.map(o => o.applicant))].sort((a, b) => a.localeCompare(b, 'zh'));
     const filters = [{key:'st', label:'全部状态', options:Object.keys(EXP_STATUS), test:(o, v) => o.status === v},
       {key:'month', label:'全部月份', options:lastMonths(12).reverse(), test:(o, v) => monthKey(o.date) === v},
@@ -15516,7 +15914,11 @@ function expModal(id) {
   const me = emps.find(e => e.name === ME.name);
   const lines = o ? o.lines.map(l => ({...l})) : [{category:'', amount:'', note:''}];
   const imgs = [];  // 新建时先选好的照片，保存后再上传
-  openModal(`${modalHead(o ? '编辑报销单 · ' + o.no : '新建报销单')}<div class="m-body">
+  const expTitle = o ? '编辑报销单 · ' + o.no : '新建报销单';
+  const expHead = IS_MOBILE
+    ? `<div class="m-head zhj-hd"><button class="icon-btn" data-act="closeModal"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><h3>${esc(expTitle)}</h3><span class="hr"></span></div>`
+    : modalHead(expTitle);
+  openModal(`${expHead}<div class="m-body">
     ${o && o.status === '已驳回' ? `<div class="tip-line" style="background:var(--red-soft)">已被 ${esc(o.approver || '')} 驳回：${esc(o.rejectReason || '')}。修改后保存会重新提交审批。</div>` : ''}
     <div class="form-grid">
       <label class="field"><span>报销人 <i>*</i></span><input id="xWho" list="xWhoList" maxlength="32" value="${esc(o ? o.applicant : ME.name)}"><datalist id="xWhoList">${people.map(n => `<option value="${esc(n)}">`).join('')}</datalist></label>
@@ -15530,7 +15932,7 @@ function expModal(id) {
     </div>
     <div class="line-head"><b>报销明细</b><span class="sub-t" style="margin-left:10px;margin-right:auto">类别可以选，也可以直接输入；付款后每个类别记一笔支出</span><button class="btn sm" id="xAdd">${ic('plus')}添加一行</button></div>
     <datalist id="xCatList">${expCats().map(c => `<option value="${esc(c)}">`).join('')}</datalist>
-    <div class="table-wrap"><table class="tbl items"><thead><tr><th style="width:150px">类别</th><th style="width:130px">金额</th><th>说明（选填）</th><th style="width:44px"></th></tr></thead><tbody id="xLines"></tbody></table></div>
+    <div class="table-wrap${IS_MOBILE ? ' exp-xlines-wrap' : ''}"><table class="tbl items${IS_MOBILE ? ' exp-xlines-tbl' : ''}"><thead${IS_MOBILE ? ' style="display:none"' : ''}><tr><th style="width:150px">类别</th><th style="width:130px">金额</th><th>说明（选填）</th><th style="width:44px"></th></tr></thead><tbody id="xLines"></tbody></table></div>
     <div class="o-total">合计<b id="xSum">¥0.00</b><span class="sub-t" id="xUpper" style="margin-left:10px"></span></div>
     <div class="line-head" style="margin-top:14px"><b>附件</b><span class="sub-t" style="margin-left:10px;margin-right:auto">发票、小票照片，最多 9 张，手机上可以直接拍照，上传前自动压缩</span><label class="btn sm">${ic('upload')}添加照片<input type="file" id="xFile" accept="image/*" multiple hidden></label></div>
     <div class="exp-imgs" id="xImgs"></div></div>
@@ -15538,6 +15940,19 @@ function expModal(id) {
   const tb = $('#xLines');
   const upd = () => { const t = sum(lines, l => +l.amount || 0); $('#xSum').textContent = money(t); $('#xUpper').textContent = t > 0 ? rmbUpper(t) : ''; };
   const draw = () => {
+    if (IS_MOBILE) {
+      // 手机端：每行明细一张小卡片——类别占一行，金额 + 说明并排，右上角删除
+      tb.innerHTML = lines.map((l, i) => `<div class="exp-line">
+        <button class="ln-del" data-del="${i}" title="删除">${ic('trash')}</button>
+        <input class="ln-cat" list="xCatList" maxlength="20" data-i="${i}" data-k="category" value="${esc(l.category)}" placeholder="类别，如：差旅">
+        <div class="ln-row">
+          <input class="ln-amt" type="number" min="0" step="0.01" data-i="${i}" data-k="amount" value="${l.amount}" placeholder="金额">
+          <input class="ln-note" maxlength="100" data-i="${i}" data-k="note" value="${esc(l.note || '')}" placeholder="说明（选填）">
+        </div>
+      </div>`).join('');
+      upd();
+      return;
+    }
     tb.innerHTML = lines.map((l, i) => `<tr><td><input list="xCatList" maxlength="20" data-i="${i}" data-k="category" value="${esc(l.category)}" placeholder="如：差旅"></td>
       <td><input type="number" min="0" step="0.01" data-i="${i}" data-k="amount" value="${l.amount}"></td>
       <td><input maxlength="100" data-i="${i}" data-k="note" value="${esc(l.note || '')}" placeholder="例如：高铁票 柳州—南宁"></td>
@@ -15733,7 +16148,6 @@ const NAV = [
   {id:'more', label:'更多', icon:'grid', fn:pageMore, mobileOnly:true},
   {id:'funcs', label:'功能列表', icon:'grid', fn:pageFuncs, mobileOnly:true},
   {id:'cloud', label:'WebDAV 备份', icon:'cloud', fn:pageCloud, adminOnly:true, demoHide:true},
-  {id:'feedback', label:'问题反馈', icon:'message', fn:pageFeedback, badge:() => db.settings.feedbackUnread || 0},
   {id:'settings', label:'系统设置', icon:'settings', fn:pageSettings}
 ];
 const PAGES = Object.fromEntries(NAV.filter(n => n.id).map(n => [n.id, n]));
@@ -16981,7 +17395,7 @@ const A = {
     if (typeof f === 'function') return f();
     go('products');
   },
-  catManage: () => nlManage('cat'), deptManage: () => nlManage('dept'), unitManage: () => nlManage('unit'), nlAdd: k => nlAdd(k), nlRename: v => nlRename(...split(v)), nlDel: v => nlDel(...split(v)), tipOpen: () => tipModal(),
+  catManage: () => nlManage('cat'), deptManage: () => nlManage('dept'), unitManage: () => nlManage('unit'), nlAdd: k => nlAdd(k), nlRename: v => nlRename(...split(v)), nlDel: v => nlDel(...split(v)),
   reconnect: async () => {
     connFails = 0;
     try { await reload(); render(); setConn(true); toast('已重新连接', 'success'); }
@@ -17001,7 +17415,18 @@ const A = {
     ui.__hashPage = from;
     render();
   },
-  davRefreshM: () => { const M = window.__davMobile; if (!M) return; toast('正在刷新…', 'info'); M.reload().then(() => toast('已刷新', 'success')); },
+  davRefreshM: async () => {
+    const M = window.__davMobile;
+    if (!M) return;
+    toast('正在刷新…', 'info');
+    try {
+      // reload 内部会判断当前是不是在文件列表页，是的话刷完自动回到这一页
+      await M.reload();
+      toast('已刷新', 'success');
+    } catch (e) {
+      toast(e.message || '刷新失败', 'error');
+    }
+  },
   davEdit: key => {
     const M = window.__davMobile, D = M && M.D;
     if (!D) return;
@@ -17010,13 +17435,16 @@ const A = {
       user:     { t: '用户名', v: D.user || '', ph: 'WebDAV 用户名', type: 'text' },
       pass:     { t: '密码', v: '', ph: D.hasPass ? '已保存，留空则不修改' : 'WebDAV 密码', type: 'password' },
       dir:      { t: '备份目录', v: D.dir || 'xerp-backup', ph: 'xerp-backup', type: 'text' },
-      times:    { t: '每天备份几次', v: +D.times || 1, ph: '1-24', type: 'number' },
-      keep:     { t: '保留最近几天', v: +D.keep || 7, ph: '1-30', type: 'number' },
-      fullEvery:{ t: '每隔几天补一份全量', v: +D.fullEvery || 1, ph: '1-30', type: 'number' },
+      keep:     { t: '保留最近几天', v: +D.keep || 7, ph: '1-10', type: 'number' },
+      liveGap:  { t: '两次备份最小间隔', v: +D.liveGap || 30, type: 'select', opts: [[5, '5 分钟'], [10, '10 分钟'], [30, '30 分钟'], [60, '1 小时'], [120, '2 小时']] },
     }[key];
     if (!F) return;
-    const inp = `<input id="davEd" type="${F.type}" value="${esc(F.v)}" placeholder="${esc(F.ph)}"
-      ${F.type === 'number' ? 'inputmode="numeric" min="1" max="' + (key === 'times' ? 24 : 30) + '"' : ''}
+    const inp = F.type === 'select'
+      ? `<select id="davEd" style="width:100%;height:46px;border:1px solid #dfe4ea;border-radius:8px;padding:0 14px;font-size:16px;box-sizing:border-box;background:#fff">
+          ${F.opts.map(([v, l]) => `<option value="${v}" ${+F.v === v ? 'selected' : ''}>${l}</option>`).join('')}
+        </select>`
+      : `<input id="davEd" type="${F.type}" value="${esc(F.v)}" placeholder="${esc(F.ph || '')}"
+      ${F.type === 'number' ? `inputmode="numeric" min="1" max="10"` : ''}
       ${key === 'pass' ? 'autocomplete="new-password"' : ''}
       style="width:100%;height:46px;border:1px solid #dfe4ea;border-radius:8px;padding:0 14px;font-size:16px;box-sizing:border-box">`;
     const m = document.createElement('div');
@@ -17028,18 +17456,27 @@ const A = {
     </div>`;
     document.body.appendChild(m);
     const el = m.querySelector('#davEd');
-    setTimeout(() => { el.focus(); if (key !== 'pass') el.select(); }, 80);
+    setTimeout(() => {
+      el.focus();
+      // select 没有 select() 方法，只有 input 能全选文本
+      if (key !== 'pass' && F.type !== 'select' && el.select) el.select();
+    }, 80);
     const close = () => m.remove();
     m.onclick = e => { if (e.target === m || e.target.id === 'davEdCancel') close(); };
     m.querySelector('#davEdOk').onclick = async () => {
       const val = String(el.value || '').trim();
       if (key !== 'pass' && !val) { toast('不能为空', 'error'); return; }
-      const body = { url: D.url || '', user: D.user || '', dir: D.dir || 'xerp-backup', keep: +D.keep || 7, times: +D.times || 1,
-        fullEvery: +D.fullEvery || 1, auto: !!D.auto, incr: D.incr !== false, live: !!D.live };
+      const body = {
+        url: D.url || '', user: D.user || '', dir: D.dir || 'xerp-backup',
+        keep: +D.keep || 7,
+        mode: D.mode || 'manual',
+        cronTimes: Array.isArray(D.cronTimes) ? D.cronTimes : [480, 720, 1200],
+        incr: D.incr !== false,
+        liveGap: +D.liveGap || 30,
+      };
       if (key === 'pass') { if (val) body.pass = val; }
-      else if (key === 'times') body.times = Math.min(24, Math.max(1, +val || 1));
-      else if (key === 'keep') body.keep = Math.min(30, Math.max(1, +val || 7));
-      else if (key === 'fullEvery') body.fullEvery = Math.min(30, Math.max(1, +val || 1));
+      else if (key === 'keep') body.keep = Math.min(10, Math.max(1, +val || 7));
+      else if (key === 'liveGap') body.liveGap = Math.min(120, Math.max(5, +val || 30));
       else body[key] = val;
       close();
       try {
@@ -17049,40 +17486,276 @@ const A = {
       } catch (e) { toast(e.message, 'error'); }
     };
   },
+  /* ================= 云端备份文件（手机版：时间过滤 + 分页 + 批量删除） =================
+   * 备份文件可能几百个，一次全渲染会卡，所以：
+   *   1) 顶部按时间筛选：今天 / 近 3 天 / 近 7 天 / 近 10 天 / 全部
+   *   2) 每页 30 个，滚到底自动加载下一页
+   *   3) 勾选后底部浮出操作栏，可批量删除；删除前二次确认
+   *   4) 按「全量包」分组：删全量包会连带删它下面的增量，避免还原链断掉
+   */
   davFilesM: () => {
     const M = window.__davMobile, D = M && M.D;
     if (!D) return;
-    const files = D.files || [];
-    const rows = files.length ? files.map(f => {
+    if (!ui.davF) ui.davF = { range: 'd7', page: 1, sel: {}, q: '' };
+    const F = ui.davF;
+    const all = (D.files || []).slice().sort((a, b) => String(b.name).localeCompare(String(a.name)));
+
+    // 文件名里的时间：xerp-full-20261129-131627.json / xerp-inc-20261129-130054.json
+    const fileDay = f => { const m = /(\d{8})-\d{6}/.exec(String(f.name)); return m ? m[1] : ''; };
+    const fileTs = f => {
+      // 文件名里带 YYYYMMDD-HHMMSS，直接格式化成 2026-11-29 13:00
+      const m = /(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})/.exec(String(f.name));
+      if (m) return `${m[1]}-${m[2]}-${m[3]} ${m[4]}:${m[5]}`;
+      return f.mtime ? fmtTime(f.mtime) : '-';
+    };
+    const p2 = n => String(n).padStart(2, '0');
+    const dayStr = d => `${d.getFullYear()}${p2(d.getMonth() + 1)}${p2(d.getDate())}`;
+    const todayKey = dayStr(new Date());
+
+    // 时间筛选
+    const RANGES = [
+      ['d0', '今天', 1], ['d3', '近3天', 3], ['d7', '近7天', 7], ['d10', '近10天', 10], ['all', '全部', 0],
+    ];
+    const curRange = F.range || 'd7';
+    const days = (RANGES.find(r => r[0] === curRange) || RANGES[2])[2];
+    let list = all;
+    if (days > 0) {
+      const from = new Date();
+      from.setDate(from.getDate() - (days - 1));
+      const fromKey = dayStr(from);
+      list = all.filter(f => { const d = fileDay(f); return d && d >= fromKey; });
+    }
+    const keyword = String(F.q || '').trim().toLowerCase();
+    if (keyword) list = list.filter(f => String(f.name).toLowerCase().includes(keyword));
+
+    // 分页
+    const PAGE = 30;
+    const shown = list.slice(0, F.page * PAGE);
+    const hasMore = list.length > shown.length;
+
+    /* ===== 按全量包分组 =====
+     * 增量必须挂在它的全量包下面才能还原。两点要注意：
+     *   1) 文件按时间倒序排（新的在上），直接遍历会让增量先于全量出现 →
+     *      先按时间正序分组（全量 → 之后的增量），再整组倒回来显示
+     *   2) 时间筛选可能把全量包过滤掉（比如选「今天」，而全量是昨天做的）→
+     *      在「完整列表」里找全量包，不受筛选影响，避免误判成「无对应全量包」
+     */
+    const allAsc = all.slice().sort((a, b) => String(a.name).localeCompare(String(b.name)));
+    const fullIndexOf = (() => {
+      const idx = {};
+      allAsc.forEach((f, i) => { if (String(f.name).includes('-full-')) idx[f.name] = i; });
+      return idx;
+    })();
+    // 给每个增量找它所属的全量包名（在完整列表里往前找最近的一个）
+    const ownerOf = f => {
+      if (String(f.name).includes('-full-')) return null;
+      const i = allAsc.findIndex(x => x.name === f.name);
+      for (let j = i - 1; j >= 0; j--) {
+        if (String(allAsc[j].name).includes('-full-')) return allAsc[j];
+      }
+      return null;
+    };
+    // 分组（基于当前显示的这部分，用正序）
+    const shownAsc = shown.slice().sort((a, b) => String(a.name).localeCompare(String(b.name)));
+    const groups = [];
+    let cur = null;
+    shownAsc.forEach(f => {
       const isFull = String(f.name).includes('-full-');
-      const t = f.mtime && !isNaN(new Date(f.mtime)) ? fmtTime(f.mtime) : '-';
+      const owner = ownerOf(f);
+      if (isFull || !cur || (owner && cur.full && owner.name !== cur.full.name)) {
+        cur = { full: isFull ? f : owner, items: [] };
+        groups.push(cur);
+      }
+      if (!cur.full && owner) cur.full = owner;
+      cur.items.push(f);
+    });
+    groups.forEach(g => g.items.sort((a, b) => String(a.name).localeCompare(String(b.name))));
+    groups.reverse();
+    // 全量包本身不在筛选结果里的，标出来（但不算错误）
+    const notInRange = g => g.full && !list.some(x => x.name === g.full.name);
+
+    const selCount = Object.keys(F.sel || {}).length;
+    const sizeOf = b => {
+      const n = +b || 0;
+      return n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(1) + ' KB' : (n / 1048576).toFixed(1) + ' MB';
+    };
+    const chk = f => `<span class="dav-chk ${F.sel[f.name] ? 'on' : ''}" data-act="davPick" data-id="${esc(f.name)}">
+      <svg viewBox="0 0 24 24"><path d="M4 12l5 5L20 6"/></svg></span>`;
+    const rowHtml = f => {
+      const isFull = String(f.name).includes('-full-');
       return `<div class="dav-file">
-        <span class="fh">${ic('download')}</span>
-        <div class="fb"><b>${esc(t)}</b><small>${isFull ? '全量' : '增量'} · ${davSize(f.size)} · ${esc(String(f.name).slice(-18))}</small></div>
-        <div class="fop"><button data-act="davRestore" data-id="${esc(f.name)}">还原</button><button class="del" data-act="davDeleteM" data-id="${esc(f.name)}">删除</button></div>
+        ${chk(f)}
+        <div class="fb">
+          <b>${esc(fileTs(f))}</b>
+          <small><i class="tag ${isFull ? 'full' : 'inc'}">${isFull ? '全量' : '增量'}</i> ${sizeOf(f.size)}</small>
+        </div>
+        <div class="fop">
+          <button data-act="davRestore" data-id="${esc(f.name)}">还原</button>
+          <button class="del" data-act="davDeleteM" data-id="${esc(f.name)}">删除</button>
+        </div>
       </div>`;
-    }).join('') : '<div class="dav-empty">还没有备份文件，点下方「立即备份」</div>';
+    };
+    // 按组分块渲染
+    const body = groups.length
+      ? groups.map(g => {
+        const cnt = g.items.filter(x => !String(x.name).includes('-full-')).length;
+        let head;
+        if (g.full) {
+          const outside = notInRange(g);
+          head = `<div class="dav-gsep${outside ? ' dim' : ''}">
+            <span>全量包 ${esc(fileTs(g.full))}${outside ? '（不在当前筛选）' : ''}</span>
+            <i>${cnt} 个增量</i></div>`;
+        } else {
+          head = `<div class="dav-gsep warn"><span>无对应全量包</span><i>${cnt} 个</i></div>`;
+        }
+        return head + g.items.map(rowHtml).join('');
+      }).join('')
+      : `<div class="dav-empty">${keyword ? '没有匹配的备份文件' : `${curRange === 'all' ? '还没有备份文件' : '这个时间段没有备份'}<br><span style="font-size:12.5px;color:#9aa3ad">换个时间范围看看，或者点右下角立即备份</span>`}</div>`;
+
     $('#view').innerHTML = `<div class="zhj-page zhj-dav">
       <div class="zhj-nav">
         <span class="nv-l" data-act="davFilesBack"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></span>
         <span class="nv-t">云端备份文件</span>
         <span class="nv-r"><span class="ico" data-act="davRefreshM">${ic('refresh')}</span></span>
       </div>
-      <div class="dav-body" style="padding-bottom:24px">
-        <div class="dav-grp">共 ${files.length} 个 · 目录 <code>${esc(D.dir || 'xerp-backup')}</code></div>
-        <div class="dav-card">${rows}</div>
+      <div class="dav-body" style="padding-bottom:${selCount ? 96 : 24}px">
+        <div class="dav-grp">共 ${all.length} 个${list.length !== all.length ? ` · 筛选出 ${list.length} 个` : ''} · 目录 <code>${esc(D.dir || 'xerp-backup')}</code></div>
+        <div class="dav-seg">${RANGES.map(([k, l]) => `<b class="${k === curRange ? 'on' : ''}" data-act="davRange" data-id="${k}">${l}</b>`).join('')}</div>
+        <div class="dav-card">${body}</div>
+        ${hasMore ? `<div class="dav-more" data-act="davMorePage">继续加载（还有 ${list.length - shown.length} 个）</div>` : (list.length ? `<div class="dav-end">— 到底了 · 共 ${list.length} 个 —</div>` : '')}
         <div class="dav-note">点「还原」会用该文件覆盖当前数据。还原增量时会自动往前找到对应的全量再依次重放。</div>
       </div>
+      ${selCount ? `<div class="dav-selbar">
+        <span>已选 ${selCount} 个</span>
+        <div>
+          <button class="dav-sbtn" data-act="davSelAll">全选本页</button>
+          <button class="dav-sbtn del" data-act="davDelSel">删除所选</button>
+          <button class="dav-sbtn" data-act="davSelClear">取消</button>
+        </div>
+      </div>` : ''}
     </div>`;
   },
+  // 切换时间范围：重置分页和选择
+  davRange: id => {
+    if (!ui.davF) ui.davF = { range: 'd7', page: 1, sel: {} };
+    ui.davF.range = id; ui.davF.page = 1; ui.davF.sel = {};
+    A.davFilesM();
+  },
+  // 继续加载下一页
+  davMorePage: () => {
+    if (!ui.davF) ui.davF = { range: 'd7', page: 1, sel: {} };
+    ui.davF.page = (ui.davF.page || 1) + 1;
+    A.davFilesM();
+  },
+  // 勾选 / 取消勾选
+  davPick: id => {
+    if (!ui.davF) ui.davF = { range: 'd7', page: 1, sel: {} };
+    if (!ui.davF.sel) ui.davF.sel = {};
+    if (ui.davF.sel[id]) delete ui.davF.sel[id];
+    else ui.davF.sel[id] = 1;
+    A.davFilesM();
+  },
+  // 全选当前筛选结果里已加载的部分
+  davSelAll: () => {
+    const M = window.__davMobile, D = M && M.D;
+    if (!D) return;
+    if (!ui.davF) ui.davF = { range: 'd7', page: 1, sel: {} };
+    const all = (D.files || []).slice().sort((a, b) => String(b.name).localeCompare(String(a.name)));
+    const p2 = n => String(n).padStart(2, '0');
+    const dayStr = d => `${d.getFullYear()}${p2(d.getMonth() + 1)}${p2(d.getDate())}`;
+    const fileDay = f => { const m = /(\d{8})-\d{6}/.exec(String(f.name)); return m ? m[1] : ''; };
+    const days = ({ d0: 1, d3: 3, d7: 7, d10: 10, all: 0 })[ui.davF.range || 'd7'];
+    let list = all;
+    if (days > 0) {
+      const from = new Date(); from.setDate(from.getDate() - (days - 1));
+      const k = dayStr(from);
+      list = all.filter(f => { const d = fileDay(f); return d && d >= k; });
+    }
+    list = list.slice(0, (ui.davF.page || 1) * 30);
+    const allOn = list.every(f => ui.davF.sel[f.name]);
+    list.forEach(f => { if (allOn) delete ui.davF.sel[f.name]; else ui.davF.sel[f.name] = 1; });
+    A.davFilesM();
+  },
+  davSelClear: () => {
+    if (ui.davF) ui.davF.sel = {};
+    A.davFilesM();
+  },
+  // 批量删除（二次确认；删全量会自动连带它下面的增量，避免还原链断掉）
+  davDelSel: () => {
+    if (!ui.davF || !ui.davF.sel) return;
+    const names = Object.keys(ui.davF.sel);
+    if (!names.length) return;
+    const M = window.__davMobile, D = M && M.D;
+    const allNames = ((D && D.files) || []).map(f => String(f.name)).sort();
+    // 算连带删除的增量
+    const expand = [];
+    names.filter(n => n.includes('-full-')).forEach(full => {
+      const idx = allNames.indexOf(full);
+      if (idx < 0) return;
+      for (let i = idx + 1; i < allNames.length; i++) {
+        if (allNames[i].includes('-full-')) break;
+        if (allNames[i].includes('-inc-') && !names.includes(allNames[i])) expand.push(allNames[i]);
+      }
+    });
+    const total = names.length + expand.length;
+    const tip = expand.length
+      ? `确定删除 ${total} 个备份文件吗？<br><span style="color:#e04b48">其中 ${expand.length} 个是所选全量包下面的增量，会一起删除。</span><br><span style="color:#9aa3ad;font-size:12.5px">删除后无法恢复。</span>`
+      : `确定删除这 ${names.length} 个备份文件吗？<br><span style="color:#9aa3ad;font-size:12.5px">删除后无法恢复。</span>`;
+    confirmBox(tip, async () => {
+      const all = names.concat(expand);
+      const total2 = all.length;
+      // 删 300 个文件要发 300 次请求，没有反馈的话用户会以为没点到。
+      // 先弹一个带进度的遮罩，逐个删、实时更新「正在删除 x / N」。
+      const mask = document.createElement('div');
+      mask.className = 'mask show';
+      mask.id = 'davDelMask';
+      mask.innerHTML = `<div class="modal" style="max-width:340px">
+        <div class="m-head"><b>正在删除</b></div>
+        <div class="m-body" style="text-align:center;padding:24px 20px">
+          <div id="davDelTxt" style="font-size:15px;color:#333;margin-bottom:14px">0 / ${total2}</div>
+          <div style="height:6px;background:#eef1f5;border-radius:3px;overflow:hidden">
+            <div id="davDelBar" style="height:100%;width:0;background:var(--zhj,#31bfcf);transition:width .15s"></div>
+          </div>
+          <div style="font-size:12.5px;color:#9aa3ad;margin-top:12px">删除后无法恢复，请勿关闭页面</div>
+        </div>
+      </div>`;
+      document.body.appendChild(mask);
+      const txt = mask.querySelector('#davDelTxt');
+      const bar = mask.querySelector('#davDelBar');
+
+      let ok = 0, fail = 0, done = 0;
+      for (const n of all) {
+        try { await api('DELETE', '/api/webdav/file/' + encodeURIComponent(n)); ok++; }
+        catch (e) { fail++; }
+        done++;
+        // 每删一个就更新一次，长列表也能看到在动
+        if (txt) txt.textContent = `${done} / ${total2}`;
+        if (bar) bar.style.width = Math.round(done / total2 * 100) + '%';
+      }
+      mask.remove();
+      toast(fail ? `已删除 ${ok} 个，${fail} 个失败` : `已删除 ${ok} 个`, fail ? 'error' : 'success');
+      if (ui.davF) ui.davF.sel = {};
+      const M2 = window.__davMobile;
+      if (M2) { await M2.reload(); A.davFilesM(); }
+    }, { title: '删除备份文件', okText: '确定删除' });
+  },
   davFilesBack: () => { if (window.__davMobile) window.__davMobile.draw(); },
+  // 单个删除：按钮立刻变「删除中…」，避免用户以为没反应又点一次
   davDeleteM: id => confirmBox('删除网盘上的这份备份？删除后不能再还原。', async () => {
+    // 找到这一行的删除按钮，先给它一个「删除中…」状态
+    const btn = document.querySelector(`.dav-file [data-act="davDeleteM"][data-id="${CSS.escape(id)}"]`);
+    const old = btn ? btn.textContent : '';
+    if (btn) { btn.disabled = true; btn.textContent = '删除中…'; btn.style.opacity = '.55'; }
     try {
       await api('DELETE', '/api/webdav/file/' + encodeURIComponent(id));
-      toast('已删除');
+      toast('已删除', 'success');
       const M = window.__davMobile;
       if (M) { await M.reload(); A.davFilesM(); }
-    } catch (e) { toast(e.message, 'error'); }
+    } catch (e) {
+      toast(e.message || '删除失败', 'error');
+      // 失败要把按钮恢复原样，否则看起来像卡住了
+      if (btn) { btn.disabled = false; btn.textContent = old; btn.style.opacity = ''; }
+    }
   }, { title: '删除备份文件', okText: '删除' }),
   davLocalM: () => A.backup(),
   davTestM: async () => {
@@ -17094,20 +17767,107 @@ const A = {
       toast(r.ok === false ? (r.error || '连接失败') : '连接正常', r.ok === false ? 'error' : 'success');
     } catch (e) { toast(e.message, 'error'); }
   },
+  /* ---------- 定时时间点（增 / 改 / 删，最多 6 个，24 小时制） ---------- */
+  davTimeEdit: idx => {
+    const M = window.__davMobile, D = M && M.D;
+    if (!D) return;
+    const arr = (Array.isArray(D.cronTimes) && D.cronTimes.length ? D.cronTimes : [480, 720, 1200]).slice();
+    const i = +idx;
+    if (!(i >= 0 && i < arr.length)) return;
+    const cur = arr[i];
+    const curText = String(Math.floor(cur / 60)).padStart(2, '0') + ':' + String(cur % 60).padStart(2, '0');
+    const m = document.createElement('div');
+    m.className = 'zhj-sheet-mask';
+    m.innerHTML = `<div class="zhj-sheet">
+      <div class="zs-hd">时间点 ${i + 1}</div>
+      <div style="padding:16px">
+        <input id="davTimeVal" type="time" value="${curText}"
+          style="width:100%;height:46px;border:1px solid #dfe4ea;border-radius:8px;padding:0 14px;font-size:16px;box-sizing:border-box">
+        <p class="sub-t" style="margin:8px 0 0">24 小时制。保存后点右下「保存设置」生效。</p>
+      </div>
+      <div class="zs-foot">
+        <button id="davTimeDel" style="color:#e05a5a">删除</button>
+        <button id="davTimeOk" style="color:var(--zhj);font-weight:600">保存</button>
+      </div>
+    </div>`;
+    document.body.appendChild(m);
+    const close = () => m.remove();
+    m.onclick = e => { if (e.target === m) close(); };
+    m.querySelector('#davTimeDel').onclick = async () => {
+      if (arr.length <= 1) { toast('至少要留一个时间点', 'error'); return; }
+      arr.splice(i, 1);
+      close();
+      try {
+        await api('POST', '/api/webdav/config', {
+          url: D.url || '', user: D.user || '', dir: D.dir || 'xerp-backup',
+          keep: +D.keep || 7, mode: D.mode || 'cron', cronTimes: arr,
+          incr: D.incr !== false, liveGap: +D.liveGap || 30,
+        });
+        if (M) await M.reload(); else await reload();
+        toast('已删除', 'success');
+      } catch (e) { toast(e.message, 'error'); }
+    };
+    m.querySelector('#davTimeOk').onclick = async () => {
+      const v = String(m.querySelector('#davTimeVal').value || '').trim();
+      if (!/^\d{2}:\d{2}$/.test(v)) { toast('时间格式不对', 'error'); return; }
+      const [h, mm] = v.split(':').map(Number);
+      if (h > 23 || mm > 59) { toast('时间超出范围', 'error'); return; }
+      arr[i] = h * 60 + mm;
+      const uniq = [...new Set(arr)].sort((a, b) => a - b);
+      close();
+      try {
+        await api('POST', '/api/webdav/config', {
+          url: D.url || '', user: D.user || '', dir: D.dir || 'xerp-backup',
+          keep: +D.keep || 7, mode: D.mode || 'cron', cronTimes: uniq,
+          incr: D.incr !== false, liveGap: +D.liveGap || 30,
+        });
+        if (M) await M.reload(); else await reload();
+        toast('已保存', 'success');
+      } catch (e) { toast(e.message, 'error'); }
+    };
+  },
+  davTimeAdd: async () => {
+    const M = window.__davMobile, D = M && M.D;
+    if (!D) return;
+    const arr = (Array.isArray(D.cronTimes) && D.cronTimes.length ? D.cronTimes : [480, 720, 1200]).slice();
+    if (arr.length >= 6) { toast('最多 6 个时间点', 'error'); return; }
+    // 找一个没被占用的整点做默认值
+    let pick = 9 * 60;
+    for (const t of [540, 600, 660, 720, 780, 840, 900, 960, 1020, 1080, 1140, 1200, 1260]) {
+      if (!arr.includes(t)) { pick = t; break; }
+    }
+    arr.push(pick);
+    const uniq = [...new Set(arr)].sort((a, b) => a - b);
+    try {
+      await api('POST', '/api/webdav/config', {
+        url: D.url || '', user: D.user || '', dir: D.dir || 'xerp-backup',
+        keep: +D.keep || 7, mode: D.mode || 'cron', cronTimes: uniq,
+        incr: D.incr !== false, liveGap: +D.liveGap || 30,
+      });
+      // ⚠ 必须用 M.reload()（WebDAV 页自己的刷新，会重画 #view），
+      //   全局 reload() 只拉 /api/data 不重绘，界面看起来像没反应。
+      if (M) await M.reload(); else await reload();
+      toast('已添加 ' + String(Math.floor(pick / 60)).padStart(2, '0') + ':' + String(pick % 60).padStart(2, '0'), 'success');
+    } catch (e) { toast(e.message, 'error'); }
+  },
   davBackupM: async () => {
     const M = window.__davMobile, D = M && M.D;
     if (!D) return;
-    if (!D.url) return A.davEdit('url');
-    toast('正在备份…', 'info');
+    if (!D.url) return A.davEdit('url');    toast('正在备份…', 'info');
     try {
-      const r = await api('POST', '/api/webdav/backup', {});
-      toast(r && r.name ? '已备份：' + r.name : '备份完成', 'success');
+      const r = await api('POST', '/api/webdav/backup', { full: true });
+      // 手动点击永远是全量；三种结果都说清楚，否则「没变化被跳过」会被误认为「备份失败/没反应」
+      if (!r || r.kind === 'none') {
+        toast('数据没有变化，本次跳过（网盘上已是最新备份）', 'info');
+      } else {
+        toast(`${r.kind === 'full' ? '全量' : '增量'}备份完成：${r.name}（${davSize(r.size)}${r.changed ? '，' + r.changed + ' 条变化' : ''}）`, 'success');
+      }
       if (M) await M.reload();
     } catch (e) { toast(e.message, 'error'); }
   },
   davSave: () => davSave(),
   davTest: () => davTest(),
-  davBackup: () => davBackup(false),
+  davBackup: () => davBackup(true),      // 手动备份永远全量
   davFull: () => davBackup(true),
   davRestore: id => {
     const d = db;
@@ -17303,6 +18063,7 @@ const A = {
   saveCostMethod: () => mutate('PUT', '/api/settings', {costMethod:$('#costMethod').value}, '成本核算口径已保存'),
   saveOrderRule: () => mutate('PUT', '/api/settings', {
     autoShip: !!($('#autoShip') || {}).checked,
+    autoShipDelay: Math.min(1440, Math.max(0, Math.round(Number(($('#autoShipDelay') || {}).value) || 0))),
     allowNegStock: !!($('#allowNegStock') || {}).checked,
     // 界面上这几项都是「打勾 = 自动」：勾上就表示不需要审核
     purchaseApprove: !($('#purchaseApprove') || {}).checked,
@@ -17335,8 +18096,7 @@ const A = {
       if (v.pwd.length < 6) return toast('新密码至少 6 位', 'error');
       if (v.pwd !== v.pwd2) return toast('两次输入的新密码不一致', 'error');
       try { await api('POST', '/api/password', {oldPassword:v.old, newPassword:v.pwd}); closeModal(); toast('密码已修改'); } catch (e) { toast(e.message, 'error'); }
-    }}),
-  logout: () => confirmBox('确定退出登录吗？', async () => {
+    }}),  logout: () => confirmBox('确定退出登录吗？', async () => {
     try { await api('POST', '/api/logout', {}); } catch (e) {}
     LS.set('token', null); ME = null;
     // 单机模式的 token 也要清，否则退出后状态不干净

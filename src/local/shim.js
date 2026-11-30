@@ -26,36 +26,73 @@ if (typeof window.Buffer === 'undefined') {
     this.length = bytes.length;
   }
   XBuffer.from = function (input, enc) {
+    var wrap = function (arr) {
+      // 必须返回 XBuffer 实例，否则 .toString('base64') 会走 Uint8Array 原生实现，
+      // 得到 "112,105,110,100,121" 这种逗号字节串（WebDAV 的 Authorization 就是这样坏的）。
+      // 用 Proxy 让 buf[i]、buf.length、for...of 都能像真 Buffer 一样用。
+      const target = Object.create(XBuffer.prototype);
+      target.__bytes = arr;
+      return new Proxy(target, {
+        get(t, k) {
+          if (k === 'length') return arr.length;
+          if (k === '__bytes') return arr;
+          if (typeof k === 'string' && /^\d+$/.test(k)) return arr[+k];
+          if (k === Symbol.iterator) return arr[Symbol.iterator].bind(arr);
+          const v = t[k];
+          return typeof v === 'function' ? v.bind(t) : v;
+        },
+        has(t, k) {
+          if (typeof k === 'string' && /^\d+$/.test(k)) return +k < arr.length;
+          return k in t;
+        },
+      });
+    };
     if (typeof input === 'string') {
       if (enc === 'base64') {
         const bin = atob(input);
         const arr = new Uint8Array(bin.length);
         for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
-        return Object.assign(arr, { __buf: true });
+        return wrap(arr);
       }
       if (enc === 'hex') {
         const n = Math.floor(input.length / 2);
         const arr = new Uint8Array(n);
         for (let i = 0; i < n; i++) arr[i] = parseInt(input.substr(i * 2, 2), 16) || 0;
-        return Object.assign(arr, { __buf: true });
+        return wrap(arr);
       }
       if (enc === 'latin1' || enc === 'binary') {
         const arr = new Uint8Array(input.length);
         for (let i = 0; i < input.length; i++) arr[i] = input.charCodeAt(i) & 0xff;
-        return Object.assign(arr, { __buf: true });
+        return wrap(arr);
       }
-      return Object.assign(new TextEncoder().encode(input), { __buf: true });
+      return wrap(new TextEncoder().encode(input));
     }
-    if (input instanceof ArrayBuffer) return Object.assign(new Uint8Array(input), { __buf: true });
+    if (input instanceof ArrayBuffer) return wrap(new Uint8Array(input));
     if (input instanceof Uint8Array || Array.isArray(input)) {
-      return Object.assign(new Uint8Array(input), { __buf: true });
+      return wrap(new Uint8Array(input));
     }
     if (input && typeof input === 'object' && input.type === 'Buffer' && Array.isArray(input.data)) {
       return Object.assign(new Uint8Array(input.data), { __buf: true });
     }
     return Object.assign(new Uint8Array(0), { __buf: true });
   };
-  XBuffer.isBuffer = b => !!(b && b.__buf);
+  XBuffer.isBuffer = b => !!(b && (b.__buf || b.__bytes));
+  // WebDAV 上传时用它算字节数：Buffer.byteLength(str, 'utf8')
+  XBuffer.byteLength = function (input, enc) {
+    if (input == null) return 0;
+    if (typeof input === 'string') {
+      if (enc === 'base64') {
+        try { return atob(input).length; } catch (e) { return input.length; }
+      }
+      if (enc === 'hex') return Math.floor(input.length / 2);
+      if (enc === 'latin1' || enc === 'binary') return input.length;
+      return new TextEncoder().encode(input).length;
+    }
+    if (input.__bytes) return input.__bytes.length;
+    if (input.byteLength != null) return input.byteLength;
+    if (input.length != null) return input.length;
+    return 0;
+  };
   XBuffer.alloc = n => Object.assign(new Uint8Array(n), { __buf: true });
   XBuffer.allocUnsafe = n => Object.assign(new Uint8Array(n), { __buf: true });
   XBuffer.concat = function (list, total) {

@@ -10,9 +10,14 @@
  *   - 不含 HTTP 服务、日志文件、远程访问、快递鸟、消息推送、演示数据
  * 业务规则（库存、批次、成本、单据状态机、权限）与服务器版完全一致。
  */
-const VERSION = '2.22.0';
+const VERSION = '2.22.3';
 const argv = [];
 const arg = (name, def) => def;
+
+/* ---- WebDAV 底层传输（浏览器 fetch 发不了 PROPFIND，单机模式下由原生代发） ----
+ * boot.js 会在安卓环境里调用 XerpLocal.setDavTransport(nativeFetch) 注入实现；
+ * 没注入时就是 null，davReq 直接走普通 fetch（电脑浏览器里也能用）。 */
+let __davTransport = null;
 
 /* ---- 日期与日志工具（原 server.js「目录/日志/配置」段里的纯函数，日志部分去掉） ---- */
 function pad(n) { return String(n).padStart(2, '0'); }
@@ -101,7 +106,7 @@ const ORD = {
 };
 const ENTITY = {
   products: { name: '商品', required: { name: '商品名称' },
-    fields: { sku: ['s', '商品编码'], barcode: ['s', '条码'], name: ['s', '商品名称'], spec: ['s'], brand: ['s', '品牌'], category: ['s'], unit: ['s'], buyUnit: ['s', '默认采购单位'], saleUnit: ['s', '默认销售单位'], cost: ['n', '成本价'], buyPrice: ['n', '进货价'], price: ['n', '销售价'], wholesale: ['n', '批发价'], vipPrice: ['n', '大客户价'], stock: ['n', '期初库存'], safety: ['n', '安全库存'],
+    fields: { sku: ['s', '商品编码'], barcode: ['s', '条码'], name: ['s', '商品名称'], spec: ['s'], brand: ['s', '品牌'], category: ['s'], unit: ['s'], buyUnit: ['s', '默认采购单位'], saleUnit: ['s', '默认销售单位'], cost: ['n', '成本价'], buyPrice: ['n', '进货价'], price: ['n', '销售价'], wholesale: ['n', '批发价'], vipPrice: ['n', '大客户价'], stock: ['n', '期初库存'], safety: ['n', '安全库存'], maxStock: ['n', '最高库存'],
       batch: ['b'], serial: ['b'], dec: ['b'], shelfDays: ['n', '保质期天数'], weight: ['w', '重量'], size: ['z'], remark: ['s'],
       regNo: ['s', '注册证号 / 备案号'], regHolder: ['s', '注册人 / 备案人'], manufacturer: ['s', '生产厂家'], prodLicense: ['s', '生产许可证号'], regExp: ['s', '注册证有效期'], firstStatus: ['s', '首营状态'] } },
   customers: { name: '客户', required: { name: '客户名称' },
@@ -163,10 +168,20 @@ const DEFAULT_ROLES = [
 ];
 db.exec('CREATE TABLE IF NOT EXISTS roles (id TEXT PRIMARY KEY, name TEXT UNIQUE NOT NULL, descr TEXT, perms TEXT NOT NULL, builtin INTEGER NOT NULL DEFAULT 0, sort INTEGER NOT NULL DEFAULT 0, created_at TEXT)');
 try { db.exec('ALTER TABLE users ADD COLUMN role_id TEXT'); } catch (e) {}
-if (!db.prepare('SELECT COUNT(*) AS n FROM roles').get().n) {
-  const ins = db.prepare('INSERT INTO roles (id, name, descr, perms, builtin, sort, created_at) VALUES (?, ?, ?, ?, 1, ?, ?)');
-  DEFAULT_ROLES.forEach(([id, name, descr, perms], i) => ins.run(id, name, descr, JSON.stringify(perms), i, new Date().toISOString()));
+// 预置角色播种。抽成函数是因为单机版有第二次调用点：
+// 这段代码在模块顶层执行时 LDB.open() 还没跑，内存表是空的；等 open() 从 IndexedDB
+// 读回来会把 sqlTables 整个替换掉（db.js 里 this.sqlTables[t] = rows），
+// 刚播下的 9 个角色就被空表盖掉了 —— 结果建完账套 roles 变 0，用户管理里没有角色可选。
+// 所以 xerpInit() 落盘后再补一次，seedRoles 内部有 COUNT 判断，重复调用是安全的。
+function seedRoles() {
+  if (!db.prepare('SELECT COUNT(*) AS n FROM roles').get().n) {
+    const ins = db.prepare('INSERT INTO roles (id, name, descr, perms, builtin, sort, created_at) VALUES (?, ?, ?, ?, 1, ?, ?)');
+    DEFAULT_ROLES.forEach(([id, name, descr, perms], i) => ins.run(id, name, descr, JSON.stringify(perms), i, new Date().toISOString()));
+    return true;
+  }
+  return false;
 }
+seedRoles();
 if (!getMeta('expPerms', false)) {  // v2.1.4 升级：有「财务管理」权限的角色补上报销提交 / 审批
   for (const r of db.prepare('SELECT id, perms FROM roles').all()) {
     let ps; try { ps = JSON.parse(r.perms); } catch (e) { continue; }
@@ -551,6 +566,14 @@ const negStockOn = () => !!getMeta('settings', {}).allowNegStock;
 const purchaseApproveOn = () => getMeta('settings', {}).purchaseApprove !== false;
 // 销售单保存后自动发货：直接生成出库单并扣库存，状态一步到「已发货」，不经过「待发货」
 const autoShipOn = () => !!getMeta('settings', {}).autoShip;
+// 延迟发货：开了自动发货后，可以设「保存后过 N 分钟再发」。
+// 这段时间里单据还是「待发货」，客户想加货可以直接改单；改单会重新计时。
+const autoShipDelayMin = () => {
+  const s = getMeta('settings', {});
+  if (!s.autoShip) return 0;
+  const n = Math.round(Number(s.autoShipDelay));
+  return Number.isFinite(n) && n > 0 ? Math.min(1440, n) : 0;   // 0 = 立即发货，最多 24 小时
+};
 // 采购单保存后自动入库：直接生成入库单并加库存，状态一步到「已入库」，不经过「已审核」
 const autoInboundOn = () => !!getMeta('settings', {}).autoInbound;
 // 销售单自动完成：已发货 + 已付清 + 无退款无退货，开单日距今满 N 天就自动置为「已完成」
@@ -695,6 +718,7 @@ function saveEntity(ctx, col, id) {
       r.stock = rec ? rec.stock : Math.round(r.stock || 0);
       r.wh = rec ? rec.wh : undefined;
       r.safety = Math.round(r.safety || 0);
+      r.maxStock = Math.round(r.maxStock || 0);
       r.shelfDays = Math.round(r.shelfDays || 0);
       if (r.regExp && !isDate(r.regExp)) fail('注册证有效期格式应为 YYYY-MM-DD');
       if (rec && rec.stock !== 0) r.cost = rec.cost;  // 有库存时成本由成本口径自动计算
@@ -878,6 +902,18 @@ function saveOrder(ctx, kind, id, noTx = false) {
       let note = '';
       if (posted) note = redoPosted(ctx, kind, o, items);
       Object.assign(o, data);
+      // 延迟发货期间改单：重新计时（客户还在加货，不该到点就发）
+      if (kind === 'sales' && o.status === '待发货' && autoShipOn()) {
+        const delayMin = autoShipDelayMin();
+        if (delayMin > 0) {
+          o.shipAt = new Date(Date.now() + delayMin * 60000).toISOString();
+          shipQueuePush(o.id, o.shipAt);
+        } else if (o.shipAt) {
+          // 延迟被关掉了 → 清掉计划
+          delete o.shipAt;
+          shipQueueRemove(o.id);
+        }
+      }
       put(C.col, o); audit(ctx, '修改' + C.title, o.no + note);
       return o;
     }
@@ -886,17 +922,26 @@ function saveOrder(ctx, kind, id, noTx = false) {
     const o = { id: uid(), no: nextNo(C), ...data, status: firstStatus, [C.paidKey]: 0, createdAt: today(), creator: ctx.user.name };
     if (firstStatus === '已审核') { o.approver = ctx.user.name; o.approvedAt = new Date().toISOString(); o.autoApproved = true; }
     put(C.col, o); audit(ctx, '新建' + C.title, `${o.no} ${orderTotal(o)}`);
-    // 开了「销售单自动发货」：建好马上按全量生成出库单，saveStockDoc → syncSourceOrder 会把状态一步推到「已发货」。
-    // 失败（库存不足、序列号没登记等）不阻断开单，单据留在「待发货」，用户仍可手动发。
+    // 开了「销售单自动发货」：
+    //   没设延迟 → 建好马上按全量生成出库单，状态一步推到「已发货」
+    //   设了延迟 → 先记下计划发货时间，单据留在「待发货」，等定时器到点再发
+    //              （这段时间里客户还能在原单上加货，改单会重新计时）
     if (kind === 'sales' && autoShipOn()) {
-      try {
-        const doc = createOrderFulfillment(ctx, 'sales', o, { wh: pickWh(b.wh) });
-        const fresh = get(C.col, o.id);
-        if (fresh) Object.assign(o, fresh);
-        if (doc) { o.shipDate = doc.date; o.wh = doc.wh; put(C.col, o); }
-        audit(ctx, '自动发货', o.no + (doc ? ' ' + doc.no : ''));
-      } catch (e) {
-        log('销售单自动发货失败（单据仍为待发货）：' + o.no + ' ' + e.message);
+      const delayMin = autoShipDelayMin();
+      if (delayMin > 0) {
+        o.shipAt = new Date(Date.now() + delayMin * 60000).toISOString();
+        put(C.col, o);
+        shipQueuePush(o.id, o.shipAt);
+      } else {
+        try {
+          const doc = createOrderFulfillment(ctx, 'sales', o, { wh: pickWh(b.wh) });
+          const fresh = get(C.col, o.id);
+          if (fresh) Object.assign(o, fresh);
+          if (doc) { o.shipDate = doc.date; o.wh = doc.wh; put(C.col, o); }
+          audit(ctx, '自动发货', o.no + (doc ? ' ' + doc.no : ''));
+        } catch (e) {
+          log('销售单自动发货失败（单据仍为待发货）：' + o.no + ' ' + e.message);
+        }
       }
     }
     // 开了「采购单自动入库」：建好马上按全量生成入库单，状态一步推到「已入库」。
@@ -1003,6 +1048,73 @@ function tickAutoComplete(ctx) {
   else if (done.length) log('自动完成销售单 ' + done.length + ' 张：' + done.slice(0, 10).join('、'));
   return done;
 }
+/* ===== 延迟发货队列 =====
+ * 开了「自动发货」并设了延迟时，单据先挂在「待发货」，到点由这里发货。
+ * 队列本身只存 id + 时间，大部分时间是空的 → 定时器开销约等于 0。
+ * 重启后由 restoreShipQueue() 从数据库恢复，不会丢单。
+ */
+let shipQueue = [];
+
+function shipQueuePush(id, iso) {
+  const t = Date.parse(iso);
+  if (!id || !Number.isFinite(t)) return;
+  // 同一张单重复入队就更新掉旧的
+  shipQueue = shipQueue.filter(x => x.id !== id);
+  shipQueue.push({ id, at: t });
+}
+
+function shipQueueRemove(id) {
+  shipQueue = shipQueue.filter(x => x.id !== id);
+}
+
+/** 服务启动时把数据库里「待发货 + 有计划时间」的单恢复到队列 */
+function restoreShipQueue() {
+  shipQueue = [];
+  for (const o of list('sales')) {
+    if (o.status === '待发货' && o.shipAt) shipQueuePush(o.id, o.shipAt);
+  }
+  if (shipQueue.length) log(`延迟发货队列恢复 ${shipQueue.length} 张`);
+}
+
+/** 每分钟跑一次：到点的单自动发货 */
+function tickPendingShip(ctx) {
+  if (!shipQueue.length) return [];
+  const now = Date.now();
+  const due = shipQueue.filter(x => x.at <= now);
+  if (!due.length) return [];
+  shipQueue = shipQueue.filter(x => x.at > now);
+  const done = [];
+  // 系统定时器触发的 ctx：补全权限集合（createOrderFulfillment 会查 ctx.perms）
+  // PERMS 是 [[key, label, group], ...]，取每组的第一个元素
+  const sysCtx = ctx || {
+    user: { id: 'system', name: '系统', role: 'admin' },
+    perms: new Set(PERMS.map(p => Array.isArray(p) ? p[0] : p)),
+    ip: 'system',
+  };
+  for (const item of due) {
+    const o = get('sales', item.id);
+    // 单据被删/作废/已经手动发过 → 直接跳过
+    if (!o || o.status !== '待发货' || !o.shipAt) continue;
+    try {
+      const doc = createOrderFulfillment(sysCtx, 'sales', o, { wh: o.wh });
+      const fresh = get('sales', o.id);
+      if (fresh) Object.assign(o, fresh);
+      if (doc) { o.shipDate = doc.date; o.wh = doc.wh; }
+      delete o.shipAt;
+      put('sales', o);
+      done.push(o.no);
+      log('延迟到点自动发货：' + o.no + (doc ? ' ' + doc.no : ''));
+    } catch (e) {
+      // 发货失败（库存不足等）：清掉计划时间，让单据停在待发货，用户能手动处理
+      o.shipAt = null;
+      put('sales', o);
+      log('延迟发货失败（已取消计划，单据仍为待发货）：' + o.no + ' ' + e.message);
+    }
+  }
+  if (done.length && ctx) audit(ctx, '延迟自动发货', done.slice(0, 20).join('、') + (done.length > 20 ? ` 等 ${done.length} 张` : ''));
+  return done;
+}
+
 function orderAction(ctx, kind, id, action) {
   const C = ORD[kind] || fail('接口不存在', 404), b = ctx.body || {};
   return tx(() => {
@@ -1013,6 +1125,8 @@ function orderAction(ctx, kind, id, action) {
       const doc = createOrderFulfillment(ctx, 'sales', o, b);
       Object.assign(o, get(C.col, id));
       o.shipDate = doc.date; o.wh = doc.wh;
+      // 手动发货：取消延迟计划，免得队列到点又处理一次
+      if (o.shipAt) { delete o.shipAt; shipQueueRemove(o.id); }
     } else if (action === 'complete' && kind === 'sales') { need('已发货'); o.status = '已完成'; }
     else if (action === 'approve' && kind === 'purchase') { need('待审核'); o.status = '已审核'; o.approver = ctx.user.name; }
     else if (action === 'unapprove' && kind === 'purchase') { need('已审核'); o.status = '待审核'; o.approver = ''; }
@@ -2419,8 +2533,14 @@ async function trackTick() {
 function saveKdn(ctx) {
   const b = ctx.body, s = getMeta('settings', {}), old = s.kdn || {}, sd = b.sender && typeof b.sender === 'object' ? b.sender : {};
   const sender = Object.fromEntries(['name', 'mobile', 'tel', 'company', 'province', 'city', 'area', 'address', 'postCode'].map(k => [k, str(sd[k], k === 'address' ? 200 : 50)]));
-  s.kdn = { ebid: str(b.ebid, 40), key: str(b.key, 100) || old.key || '', sandbox: !!b.sandbox, autoTrack: !!b.autoTrack, sender };
-  setMeta('settings', s); audit(ctx, '修改设置', '快递鸟接口' + (s.kdn.sandbox ? '（沙箱）' : ''));
+  // key 的「留空」语义：前端保存时如果没传 key 字段（undefined），沿用旧值（用户只改发件人信息时不至于把 key 抹掉）；
+  // 但显式传了空字符串就必须真的清空 —— 以前写成 `str(b.key,100) || old.key`，
+  // 导致用户永远清不掉 key（keySet 一直 true），连「关闭电子面单」都做不到。
+  const key = ('key' in b) ? str(b.key, 100) : String(old.key || '');
+  s.kdn = { ebid: str(b.ebid, 40), key, sandbox: !!b.sandbox, autoTrack: !!b.autoTrack, sender };
+  // 全空（没 ebid 也没 key）时只保留一个空壳，别把历史 sender 之类残留带进备份
+  if (!s.kdn.ebid && !s.kdn.key) delete s.kdn;
+  setMeta('settings', s); audit(ctx, '修改设置', '快递鸟接口' + (s.kdn && s.kdn.sandbox ? '（沙箱）' : ''));
 }
 
 /* ---------- 导入商品与期初库存 ---------- */
@@ -3008,17 +3128,57 @@ function backup() {
   const data = {};
   COLS.forEach(c => { data[c] = list(c); });
   data.images = db.prepare('SELECT id, mime, data FROM images').all().map(r => ({ id: r.id, mime: r.mime, data: Buffer.from(r.data).toString('base64') }));
+  // 备份只带业务数据，不带账号密码（users / roles / sessions）。
+  // 还原后沿用本机现有的账号，不用处理密码哈希算法差异，换设备也不会有登录问题。
   return { app: 'XERP', version: VERSION, exportedAt: new Date().toISOString(), settings: getMeta('settings', {}), counters: getMeta('counters', {}), data };
+}
+/* 还原时不该被备份里的值覆盖的设置项：
+ *  - backupPath / platform / version / kdn：属于「这台设备的运行环境」，跨机器搬过来没意义甚至会坏事
+ *    （群晖的磁盘路径贴到手机上、快递鸟 key 换成别人的、版本号被写成对方版本导致更新检测错乱）
+ *  - webdav：网盘地址和密码本来就不在 settings 里，这里列上只作防御，防止旧包把它带进来
+ * 其余业务设置（company / categories / units / printTpl / autoShip / costMethod 等）正常覆盖。 */
+const SETTINGS_KEEP_LOCAL = ['backupPath', 'platform', 'version', 'kdn', 'webdav'];
+// 合并 settings：备份里的值盖到当前值上，但保留本机的环境类字段
+function mergeSettings(cur, incoming) {
+  const out = { ...(cur || {}) };
+  for (const [k, v] of Object.entries(incoming || {})) {
+    if (SETTINGS_KEEP_LOCAL.includes(k)) continue;   // 环境类字段：一律用本机的
+    if (v === undefined) continue;
+    out[k] = v;
+  }
+  return out;
+}
+// 合并单据流水号：取两者最大值，避免「从别的机器还原后新单号撞上已有单号」
+function mergeCounters(cur, incoming) {
+  const out = { ...(cur || {}) };
+  for (const [k, v] of Object.entries(incoming || {})) {
+    const a = Number(out[k]), b = Number(v);
+    if (Number.isFinite(a) && Number.isFinite(b)) out[k] = Math.max(a, b);
+    else if (!(k in out)) out[k] = v;
+  }
+  return out;
 }
 function restore(ctx) {
   const b = ctx.body || {};
   const src = b.data && typeof b.data === 'object' && !Array.isArray(b.data) ? b.data : b;  // 同时兼容单机版备份
   if (!Array.isArray(src.products) || !Array.isArray(src.sales)) fail('备份文件格式不正确');
+  // 单机版导出的包（app:'XLerp-Local'）没有顶层 settings，设置放在 meta.settings 里；
+  // 服务器版（app:'XERP'）放在顶层。两种来源在这里统一成同一个取值口，跨端还原才不会丢设置。
+  const isLocalPkg = b.app === 'XLerp-Local';
+  const inSettings = (b.settings && typeof b.settings === 'object')
+    ? b.settings
+    : (isLocalPkg && b.meta && typeof b.meta.settings === 'object' ? b.meta.settings : null);
+  const inCounters = (b.counters && typeof b.counters === 'object')
+    ? b.counters
+    : (isLocalPkg && b.meta && typeof b.meta.counters === 'object' ? b.meta.counters : null);
   tx(() => {
     writeAll(src);
-    const company = b.settings && b.settings.company;
-    if (company) setMeta('settings', { ...getMeta('settings', {}), company: str(company, 100) });
-    setMeta('counters', b.counters && typeof b.counters === 'object' ? b.counters : {});
+    // settings 逐项合并，保留本机的 backupPath / platform / version / kdn
+    if (inSettings) {
+      setMeta('settings', mergeSettings(getMeta('settings', {}), inSettings));
+    }
+    // counters 取最大值：不要直接覆盖，否则跨机还原后新单号会和已有单号重复
+    setMeta('counters', mergeCounters(getMeta('counters', {}), inCounters));
     audit(ctx, '导入备份', `商品 ${src.products.length}，销售单 ${src.sales.length}`);
   });
 }
@@ -3035,24 +3195,72 @@ function autoBackup() {
  * 只依赖用户自己的 WebDAV 服务器（群晖 WebDAV Server、坚果云、Nextcloud 等均可），
  * 备份内容是 /api/backup 那份 JSON，还原走同一套 restore()。 */
 const DAV_DEF_DIR = 'xerp-backup';
+// v2.22.3：保留天数上限从 30 降到 10（旧配置里的 15/30 读出来会自动压到 10）
+/* ---------------- WebDAV 配置 ----------------
+ * 触发方式三选一，互斥（mode）：
+ *   manual — 只在用户点「立即备份」时（永远全量）
+ *   cron   — 每天在 cronTimes 列出的时刻备份（24 小时制，最多 6 个）
+ *   live   — 数据变动后备份，两次之间至少间隔 liveGap 分钟
+ *
+ * 备份内容：
+ *   incr=true  → 今天第一个备份做全量，之后都是增量（没变化就跳过）
+ *   incr=false → 每次都是全量
+ *
+ * v2.22.3 起废弃：auto / live 两个布尔开关、times（每天几次）、fullEvery（隔几天全量）。
+ * 读到旧配置直接忽略（旧值不再迁移）。
+ */
+const DAV_MAX_TIMES = 6;                             // 定时最多 6 个时间点
+const DAV_DEF_TIMES = [8 * 60, 12 * 60, 20 * 60];    // 默认 08:00 / 12:00 / 20:00
+const DAV_MODES = ['manual', 'cron', 'live'];
+
+// 把任意输入解析成「分钟数」数组（0~1439），去重、排序、限 6 个
+function davParseTimes(v) {
+  let arr = [];
+  if (Array.isArray(v)) arr = v;
+  else if (typeof v === 'string') arr = v.split(/[,，\s]+/);
+  else if (Number.isFinite(+v)) arr = [];      // 旧版 times=数字，忽略（不迁移）
+  const out = [];
+  for (const x of arr) {
+    let n;
+    if (typeof x === 'string' && /^\d{1,2}:\d{2}$/.test(String(x).trim())) {
+      const hm = String(x).trim().split(':').map(Number);
+      const h = hm[0], m = hm[1];
+      if (h < 0 || h > 23 || m < 0 || m > 59) continue;
+      n = h * 60 + m;
+    } else {
+      n = Math.round(Number(x));
+      if (!Number.isFinite(n) || n < 0 || n > 1439) continue;
+    }
+    if (!out.includes(n)) out.push(n);
+  }
+  out.sort((a, b) => a - b);
+  return out.slice(0, DAV_MAX_TIMES);
+}
+const davTimeText = n => String(Math.floor(n / 60)).padStart(2, '0') + ':' + String(n % 60).padStart(2, '0');
+
 function davCfg() {
   const c = getMeta('webdav', {});
+  const mode = DAV_MODES.includes(c.mode) ? c.mode : 'manual';
+  const times = davParseTimes(c.cronTimes);
   return {
     url: str(c.url, 500), user: str(c.user, 200), pass: String(c.pass || ''),
-    dir: str(c.dir, 200) || DAV_DEF_DIR, auto: !!c.auto, last: str(c.last, 40),
-    keep: Math.max(1, Math.min(30, +c.keep || 7)),            // 保留最近几天的备份（1~30 天）
-    times: Math.max(1, Math.min(24, +c.times || 1)),          // 每天备份几次
-    incr: c.incr !== false,                                   // 默认增量
-    fullEvery: Math.max(1, Math.min(30, +c.fullEvery || 1)),  // 每隔几天做一份全量（1~30 天，默认每天一份）
-    live: !!c.live,                                           // 实时备份：数据一变就备，不受「每天几次」限制
-    liveLast: str(c.liveLast, 40),                            // 最近一次实时备份完成时间
-    liveCount: Math.max(0, +c.liveCount || 0),                // 今天实时备份了多少次
+    dir: str(c.dir, 200) || DAV_DEF_DIR,
+    mode,
+    cronTimes: times.length ? times : DAV_DEF_TIMES.slice(),   // 空列表时给默认三个
+    keep: Math.max(1, Math.min(10, +c.keep || 7)),             // 保留最近几天（1~10）
+    incr: c.incr !== false,                                    // 默认增量
+    liveGap: Math.max(5, Math.min(120, +c.liveGap || 30)),     // 实时备份最小间隔（5~120 分钟）
+    last: str(c.last, 40),                                     // 最近一次备份完成时间
+    lastCheck: str(c.lastCheck, 40),                           // 最近一次检查时间（没变化也更新，防反复判超期）
+    liveLast: str(c.liveLast, 40),
+    liveCount: Math.max(0, +c.liveCount || 0),
     liveDay: str(c.liveDay, 10),
     liveError: str(c.liveError, 300),
     liveErrorAt: str(c.liveErrorAt, 40),
+    error: str(c.error, 300),
+    errorAt: str(c.errorAt, 40),
   };
 }
-const davCron = c => Math.max(5, Math.round(24 * 60 / Math.max(1, c.times)));   // 间隔分钟
 const davHash = v => crypto.createHash('sha1').update(typeof v === 'string' ? v : JSON.stringify(v)).digest('hex').slice(0, 16);
 // 当前数据的快照 + 每条记录的指纹（用来算增量）
 // metaHash：settings / counters 不在 data 里，但也是业务数据（公司名、模块开关、打印设置、单号计数器…），
@@ -3064,7 +3272,9 @@ function davSnapshot() {
     hashes[col] = {};
     for (const rec of b.data[col]) if (rec && rec.id) hashes[col][rec.id] = davHash(rec);
   }
-  const metaHash = davHash({ settings: b.settings || {}, counters: b.counters || {} });
+  // 只把 settings 算进 metaHash：它变了才需要重做全量（全量包才带 settings）。
+  // counters 是单据流水号，新建一张单就变，算进来的话每开一单都要生成一份 3.9MB 全量包。
+  const metaHash = davHash({ settings: b.settings || {} });
   return { b, hashes, metaHash };
 }
 function davDiff(b, prev) {
@@ -3171,17 +3381,32 @@ async function davGetJson(c, name) {
 async function davPrune(c) {
   const files = (await davList(c)).map(f => f.name).sort();   // 名字里含 YYYYMMDD-HHMMSS，字典序即时间序
   if (!files.length) return { removed: 0, kept: 0 };
-  const days = Math.max(1, Math.min(30, +c.keep || 7));
+  const days = Math.max(1, Math.min(10, +c.keep || 7));
   const p = n => String(n).padStart(2, '0');
   const d0 = new Date(); d0.setDate(d0.getDate() - (days - 1));
-  const cut = `${d0.getFullYear()}${p(d0.getMonth() + 1)}${p(d0.getDate())}`;   // 早于这一天的全删
-  let lastFull = -1;
-  for (let i = files.length - 1; i >= 0; i--) if (files[i].includes('-full-')) { lastFull = i; break; }
-  const keepSet = new Set(files.slice(lastFull >= 0 ? lastFull : 0));
-  const del = files.filter(n => {
-    if (keepSet.has(n)) return false;
-    const m = /-(\d{8})-\d{6}\.json$/.exec(n);
-    return !!(m && m[1] < cut);
+  const cut = `${d0.getFullYear()}${p(d0.getMonth() + 1)}${p(d0.getDate())}`;   // 早于这一天的算超期
+
+  // 按「全量包 + 它后面的增量」分组：增量依赖全量，全量被删了增量就是废包，必须一起删。
+  // 以前只按日期判断，会留下找不到基线的孤儿增量（还原时报错）。
+  const groups = [];   // [{ full: name|null, incs: [name...] }]
+  for (const n of files) {
+    if (n.includes('-full-')) groups.push({ full: n, incs: [] });
+    else if (n.includes('-inc-')) {
+      if (!groups.length) groups.push({ full: null, incs: [] });   // 没有前置全量的孤儿增量
+      groups[groups.length - 1].incs.push(n);
+    }
+  }
+  // 最新一组永远保留（免得长期没开机把所有备份都判成超期删空）
+  const lastIdx = groups.length - 1;
+  const dateOf = n => { const mm = /-(\d{8})-\d{6}\.json$/.exec(n); return mm ? mm[1] : ''; };
+  const del = [];
+  groups.forEach((g, i) => {
+    if (i === lastIdx) return;                       // 最新一组不删
+    const gDate = g.full ? dateOf(g.full) : dateOf(g.incs[0] || '');
+    if (gDate && gDate < cut) {
+      if (g.full) del.push(g.full);
+      for (const n of g.incs) del.push(n);           // 级联删除该全量下的所有增量
+    }
   });
   for (const n of del) { try { await davReq(c, 'DELETE', davJoin(c, n)); } catch (e) { /* 删不掉就留着 */ } }
   return { removed: del.length, kept: files.length - del.length };
@@ -3201,22 +3426,53 @@ async function davBackupBody(forceFull, cfgOverride) {
   const { b, hashes, metaHash } = davSnapshot();
   const snap = getMeta('davSnap', {});
   const targetKey = c.url + '|' + c.dir;   // 换了网盘/目录要做一次全量，不能沿用旧快照
-  // settings / counters 变了就做全量（全量文件带 settings），增量只重放 data，装不下设置
+
+  // 【根基校验】本地 davSnap.base 记的是上次全量包的文件名，但那个文件可能已经不在网盘上了
+  // （用户在「云端备份文件」里手动删掉、保留策略清掉、或换了网盘目录）。
+  // 之前只看 snap.base 非空就走增量分支，结果网盘上一个文件都没有时，
+  // 数据又恰好没变 → 返回「数据没有变化，本次跳过」，永远补不出基线，
+  // 用户点什么都没反应。所以这里实际列一次目录，确认基线还在。
+  let remoteFiles = null;
+  if (!forceFull && snap.base) {
+    try {
+      remoteFiles = (await davList(c)).map(f => f.name);
+      if (!remoteFiles.includes(snap.base)) {
+        // 基线没了：清掉本地快照，强制走全量重建
+        setMeta('davSnap', {});
+        log('WebDAV 基线包 ' + snap.base + ' 已不在网盘上，本次重做全量');
+        return davBackupBody(true, cfgOverride);
+      }
+    } catch (e) {
+      remoteFiles = null;   // 列目录失败就按原逻辑走，不因为网络抖动中止备份
+    }
+  }
+
+  // settings 变了要重做全量（全量包才带 settings）。
+  // 「一天只有一个全量」：今天已经出过全量时，设置变动退化成增量（增量包也带一份 settings）。
   const metaChanged = snap.metaHash !== metaHash;
-  // 全量间隔按天算：距上次全量满了 fullEvery 天就直接做全量（不再先发一条增量）
-  const dayNum = s => { const [y, m, d] = String(s || '').split('-').map(Number); return (y && m && d) ? Date.UTC(y, m - 1, d) / 864e5 : NaN; };
-  const sinceFull = snap.fullDay ? dayNum(today()) - dayNum(snap.fullDay) : 1e9;
-  const needFull = !(sinceFull >= 0 && sinceFull < c.fullEvery);
+  const fullToday = snap.fullDay === today();
+  const metaNeedFull = metaChanged && !fullToday;
+  // 手动备份（forceFull）永远全量；增量开关关掉时每次都是全量；
+  // 增量开着时只有「今天还没出过全量」才做全量 —— 也就是每天第一个备份是全量。
+  const needFull = forceFull || !c.incr || !fullToday;
   let kind = 'full', name = '', size = 0, saved = 0;
-  if (c.incr && !forceFull && !metaChanged && !needFull && snap.base && snap.hashes && snap.target === targetKey) {
+  if (!needFull && !metaNeedFull && snap.base && snap.hashes && snap.target === targetKey) {
     const { changes, count } = davDiff(b, snap.hashes);
-    if (!count) {
+    // settings 变了但记录没变：也要出一条增量包（包里带 settings），否则这次的设置改动就丢了。
+    // 反过来，什么都没变才真的跳过。
+    if (!count && !metaChanged) {
       saveDav({ last: new Date().toISOString() });
       return { kind: 'none', name: '', size: 0, message: '数据没有变化，本次跳过' };
     }
     saved = count;
     name = davName('inc');
-    size = await davPutJson(c, name, { app: 'XERP', version: VERSION, kind: 'inc', base: snap.base, at: new Date().toISOString(), changes });
+    // 增量包也带一份 counters：单号流水靠它，只放全量包里的话还原后单号会从头开始
+    // 同理带一份 settings：今天已有全量时设置变动会退化成增量，不带的话还原后设置回退到旧值。
+    // settings 通常只有几 KB，对增量包体积影响可忽略。
+    size = await davPutJson(c, name, {
+      app: 'XERP', version: VERSION, kind: 'inc', base: snap.base, at: new Date().toISOString(),
+      counters: b.counters || {}, settings: b.settings || {}, changes,
+    });
     setMeta('davSnap', { ...snap, hashes: { ...snap.hashes, ...mergeHashes(snap.hashes, b) }, metaHash, incCount: (+snap.incCount || 0) + 1 });
     saveDav({ last: new Date().toISOString() });
     const pr = await davPrune(c);
@@ -3250,10 +3506,32 @@ async function davRestoreFrom(name) {
   if (baseIdx < 0) fail('这个增量备份找不到对应的全量备份，无法还原');
   const full = await davGetJson(c, files[baseIdx]);
   const data = JSON.parse(JSON.stringify(full.data || {}));
-  let applied = 0;
+  // counters（单据流水号）：全量包和每个增量包都带着，越往后越新，一路覆盖即可
+  let counters = full.counters && typeof full.counters === 'object' ? full.counters : {};
+  // settings 同理：全量包带基线，今天后续的增量包也各带一份，按时间顺序覆盖
+  let settings = full.settings && typeof full.settings === 'object' ? { ...full.settings } : {};
+  // 【时间护栏】文件名排序 ≈ 时间序，但全量包被重新生成/旧包被删之后，
+  // 列表里可能出现「比全量还早」的增量包。这种包重放上去等于把数据拽回过去，
+  // 所以只重放晚于全量 at 时刻的增量。full.at 缺失（老版本包）时退回用文件名里的时间。
+  const tsOf = (fileName, atField) => {
+    const t = atField ? new Date(atField).getTime() : NaN;
+    if (Number.isFinite(t)) return t;
+    const m = /-(\d{8})-(\d{6})\.json$/.exec(String(fileName || ''));
+    if (!m) return NaN;
+    const s = m[1] + m[2];
+    return new Date(+s.slice(0, 4), +s.slice(4, 6) - 1, +s.slice(6, 8),
+      +s.slice(8, 10), +s.slice(10, 12), +s.slice(12, 14)).getTime();
+  };
+  const fullAt = tsOf(files[baseIdx], full.at);
+  let applied = 0, skipped = 0;
   for (const n of files.slice(baseIdx + 1, idx + 1)) {
     if (!n.includes('-inc-')) continue;
     const inc = await davGetJson(c, n);
+    const incAt = tsOf(n, inc.at);
+    // 比全量还旧的增量包直接跳过（否则会把新数据覆盖成旧数据）
+    if (Number.isFinite(fullAt) && Number.isFinite(incAt) && incAt < fullAt) { skipped++; continue; }
+    if (inc.counters && typeof inc.counters === 'object') counters = { ...counters, ...inc.counters };
+    if (inc.settings && typeof inc.settings === 'object') settings = { ...settings, ...inc.settings };
     for (const [col, ch] of Object.entries(inc.changes || {})) {
       const arr = Array.isArray(data[col]) ? data[col] : [];
       const byId = new Map(arr.map(r => [r.id, r]));
@@ -3264,18 +3542,55 @@ async function davRestoreFrom(name) {
     }
     applied++;
   }
-  return { full: files[baseIdx], applied, payload: { ...full, data, images: data.images } };
+  return { full: files[baseIdx], applied, skipped, payload: { ...full, counters, settings, data, images: data.images } };
+}
+/* ================= 定时备份（mode='cron'） =================
+ * 每天在 cronTimes 列表里的每个时刻备份一次（24 小时制，最多 6 个）。
+ * 判定「该不该备份」用 lastCheck（上次检查时间），不是 last（上次成功备份时间）：
+ * 数据没变化时 last 不更新，如果拿它判断，会每分钟都认为"超期"而反复比对。
+ *
+ * 关机补备份：开机后第一次 tick 会发现「上次检查早于应备份时刻」，
+ * 于是补一次；补的时候如果数据没变，davBackup 返回 none，不产生文件。
+ * 补完把 lastCheck 推到当前时刻，不会一次补很多遍。 */
+function davNextTickAt(c, now = Date.now()) {
+  // 下一个应备份时刻（毫秒时间戳）
+  const d = new Date(now);
+  const times = (c.cronTimes && c.cronTimes.length ? c.cronTimes : DAV_DEF_TIMES).slice().sort((a, b) => a - b);
+  for (const m of times) {
+    const t = new Date(d.getFullYear(), d.getMonth(), d.getDate(), Math.floor(m / 60), m % 60, 0, 0).getTime();
+    if (t > now) return t;
+  }
+  const first = times[0];
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1, Math.floor(first / 60), first % 60, 0, 0).getTime();
+}
+function davMissedSlot(c, now = Date.now()) {
+  // 最近一个「已过」的应备份时刻（今天或昨天），用来判断有没有错过
+  const d = new Date(now);
+  const times = (c.cronTimes && c.cronTimes.length ? c.cronTimes : DAV_DEF_TIMES).slice().sort((a, b) => b - a);
+  for (const m of times) {
+    const t = new Date(d.getFullYear(), d.getMonth(), d.getDate(), Math.floor(m / 60), m % 60, 0, 0).getTime();
+    if (t <= now) return t;
+  }
+  const last = times[0];
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate() - 1, Math.floor(last / 60), last % 60, 0, 0).getTime();
 }
 async function davAutoTick() {
   const c = davCfg();
-  if (!c.auto || !c.url) return;
-  const gap = davCron(c) * 60e3;
-  const last = c.last ? new Date(c.last).getTime() : 0;
-  if (Date.now() - last < gap) return;
+  if (c.mode !== 'cron' || !c.url) return;
+  const now = Date.now();
+  const slot = davMissedSlot(c, now);
+  const checked = c.lastCheck ? new Date(c.lastCheck).getTime() : 0;
+  // 这个时刻已经检查过了 → 跳过，等下一个
+  if (checked >= slot) return;
   try {
     const r = await davBackupNow();
-    if (r.kind !== 'none') log('WebDAV 自动备份：' + r.name);
-  } catch (e) { log('WebDAV 自动备份失败：' + e.message); }
+    // 没变化也要记 lastCheck，否则下次 tick 还会认为超期
+    saveDav({ lastCheck: new Date().toISOString(), error: '', errorAt: '' });
+    if (r.kind !== 'none') log('WebDAV 定时备份：' + r.name);
+  } catch (e) {
+    saveDav({ lastCheck: new Date().toISOString(), error: e.message, errorAt: new Date().toISOString() });
+    log('WebDAV 定时备份失败：' + e.message);
+  }
 }
 
 /* ================= WebDAV 实时备份 =================
@@ -3283,10 +3598,10 @@ async function davAutoTick() {
  * 连续操作（开单、改商品、导入等）用一个去抖窗口合并，避免一秒钟往网盘传好几次。
  * 真正有没有变化由 davBackupNow() 里的指纹比对决定——没变化直接跳过，不会产生空文件。 */
 const DAV_LIVE_DELAY = 25e3;              // 去抖窗口：25 秒内的连续改动合并成一次
-let davLiveTimer = null, davLiveBusy = false, davLiveAgain = false;
+let davLiveTimer = null, davLiveBusy = false, davLiveAgain = false, davLiveWait = null;
 function davLiveNotify() {
   const c = davCfg();
-  if (!c.live || !c.url) return;
+  if (c.mode !== 'live' || !c.url) return;
   if (davLiveBusy) { davLiveAgain = true; return; }   // 正在传，传完再来一轮
   if (davLiveTimer) return;                           // 已经在排队
   davLiveTimer = setTimeout(() => { davLiveTimer = null; davLiveRun(); }, DAV_LIVE_DELAY);
@@ -3294,7 +3609,20 @@ function davLiveNotify() {
 async function davLiveRun() {
   if (davLiveBusy) { davLiveAgain = true; return; }
   const c0 = davCfg();
-  if (!c0.live || !c0.url) return;
+  if (c0.mode !== 'live' || !c0.url) return;
+  // 最小间隔：实时备份虽然由数据变动触发，但不必每次都真的传一份，
+  // 否则一天几百个文件、网盘上翻都翻不完。默认 30 分钟一次，可在设置里改。
+  const gapMs = (c0.liveGap || 30) * 60e3;
+  const lastAt = c0.liveLast ? new Date(c0.liveLast).getTime() : 0;
+  const wait = lastAt ? (lastAt + gapMs) - Date.now() : 0;
+  // 距上次不足间隔：等着，到点再跑（不丢改动）。旧版直接 return，那次改动要等下一个事件才带上。
+  if (wait > 0) {
+    if (!davLiveWait) {
+      davLiveWait = setTimeout(() => { davLiveWait = null; davLiveRun(); }, Math.min(wait, 2147483647));
+    }
+    return;
+  }
+  if (davLiveWait) { clearTimeout(davLiveWait); davLiveWait = null; }
   davLiveBusy = true; davLiveAgain = false;
   try {
     const r = await davBackupNow();
@@ -3303,9 +3631,12 @@ async function davLiveRun() {
       const cnt = (c0.liveDay === day ? c0.liveCount : 0) + 1;
       saveDav({ liveLast: new Date().toISOString(), liveCount: cnt, liveDay: day, liveError: '', liveErrorAt: '', error: '', errorAt: '' });
       log('WebDAV 实时备份：' + r.name + (r.changed ? `（${r.changed} 处变化）` : ''));
+    } else {
+      // 没变化：也把 liveLast 往前推，避免下次立刻又比对一遍
+      saveDav({ liveLast: new Date().toISOString() });
     }
   } catch (e) {
-    saveDav({ liveError: e.message, liveErrorAt: new Date().toISOString() });
+    saveDav({ liveLast: new Date().toISOString(), liveError: e.message, liveErrorAt: new Date().toISOString(), error: e.message, errorAt: new Date().toISOString() });
     log('WebDAV 实时备份失败：' + e.message);
   } finally {
     davLiveBusy = false;
@@ -3501,7 +3832,7 @@ const publicSettings = ctx => {
   return ctx.user.role === 'admin' ? { ...s, backupPath: BACKUP_DIR, notify: safeNotify, expenseFlow: expenseFlow || {}, kdn: { ...pub, ebid: k.ebid || '', keySet: !!k.key, sender: k.sender || {} } } : { ...s, kdn: pub };
 };
 route('GET', '/api/data', ctx => ({
-  version: VERSION, settings: { ...publicSettings(ctx), modules: enabledModules(), feedbackUnread: fbUnread(), platform: PLAT },
+  version: VERSION, settings: { ...publicSettings(ctx), modules: enabledModules(), platform: PLAT },
   user: { ...publicUser(ctx.user), perms: [...ctx.perms] }, data: visibleData(ctx),
   meta: { modules: MODULES, perms: PERMS, docTypes: DOC_TYPES, expCats: EXP_CATS, defaultWh: DEFAULT_WH, provinces: PROVINCES, regions: REGIONS }
 }));
@@ -3530,6 +3861,23 @@ route('PUT', '/api/settings', ctx => {
   if ('stats' in b) { s.stats = !!b.stats; changes.push('匿名使用统计：' + (s.stats ? '开启' : '关闭')); }
   if ('allowNegStock' in b) { s.allowNegStock = !!b.allowNegStock; changes.push('允许负库存：' + (s.allowNegStock ? '开启' : '关闭')); }
   if ('autoShip' in b) { s.autoShip = !!b.autoShip; changes.push('销售单自动发货：' + (s.autoShip ? '开启' : '关闭')); }
+  if ('autoShipDelay' in b) {
+    const n = Math.round(Number(b.autoShipDelay));
+    s.autoShipDelay = Number.isFinite(n) && n > 0 ? Math.min(1440, n) : 0;
+    changes.push('延迟发货：' + (s.autoShipDelay ? s.autoShipDelay + ' 分钟后' : '立即'));
+    // 改设置后把已有待发货单的计划时间一起刷新，免得旧计划一直沿用旧值
+    if (s.autoShip) {
+      for (const o of list('sales')) {
+        if (o.status !== '待发货') continue;
+        if (s.autoShipDelay > 0) {
+          // 已经排过计划的不动（尊重原来那个时间点），没排过的补上
+          if (!o.shipAt) { o.shipAt = new Date(Date.now() + s.autoShipDelay * 60000).toISOString(); put('sales', o); shipQueuePush(o.id, o.shipAt); }
+        } else if (o.shipAt) {
+          delete o.shipAt; put('sales', o); shipQueueRemove(o.id);
+        }
+      }
+    }
+  }
   if ('autoInbound' in b) { s.autoInbound = !!b.autoInbound; changes.push('采购单自动入库：' + (s.autoInbound ? '开启' : '关闭')); }
   if ('autoComplete' in b) {
     s.autoComplete = !!b.autoComplete;
@@ -4133,17 +4481,22 @@ route('GET', '/api/webdav/status', async ctx => {
   return { ...c, pass: c.pass ? '******' : '', hasPass: !!c.pass, files, error };
 }, { admin: true });
 route('POST', '/api/webdav/config', ctx => {
-  const b = ctx.body, next = {
+  const b = ctx.body;
+  const mode = DAV_MODES.includes(b.mode) ? b.mode : 'manual';
+  const cronTimes = davParseTimes(b.cronTimes);
+  const next = {
     url: str(b.url, 500), user: str(b.user, 200), dir: str(b.dir, 200) || DAV_DEF_DIR,
-    auto: !!b.auto, keep: Math.max(1, Math.min(30, +b.keep || 7)),
-    times: Math.max(1, Math.min(24, +b.times || 1)), incr: b.incr !== false,
-    fullEvery: Math.max(1, Math.min(30, +b.fullEvery || 1)),
-    live: !!b.live,
+    mode,
+    cronTimes: cronTimes.length ? cronTimes : DAV_DEF_TIMES.slice(),
+    keep: Math.max(1, Math.min(10, +b.keep || 7)),
+    incr: b.incr !== false,
+    liveGap: Math.max(5, Math.min(120, +b.liveGap || 30)),
   };
   if (typeof b.pass === 'string' && b.pass !== '******') next.pass = b.pass;
   const c = saveDav(next);
-  audit(ctx, '保存 WebDAV 配置', c.url + (next.live ? '（实时备份）' : ''));
-  if (next.live) davLiveNotify();   // 刚勾上就排一次，把勾选后这次改动补上
+  const modeText = { manual: '手动', cron: '定时 ' + c.cronTimes.map(davTimeText).join('/'), live: '实时' }[mode];
+  audit(ctx, '保存 WebDAV 配置', c.url + '（' + modeText + '）');
+  if (mode === 'live') davLiveNotify();   // 刚切到实时就排一次，把这次改动补上
   return { ok: true, ...c, pass: c.pass ? '******' : '', hasPass: !!c.pass };
 }, { admin: true });
 // 用「页面表单里的值」覆盖已保存的配置，方便没点保存就先测试/备份
@@ -4184,7 +4537,7 @@ route('POST', '/api/webdav/restore', async ctx => {
     fs.writeFileSync(path.join(BACKUP_DIR, 'before-restore-' + Date.now() + '.json'), JSON.stringify(backup()));
   } catch (e) { log('恢复前本地备份失败：' + e.message); }
   restore({ ...ctx, body: r.payload });
-  return { ok: true, full: r.full, applied: r.applied };
+  return { ok: true, full: r.full, applied: r.applied, skipped: r.skipped || 0 };
 }, { admin: true });
 route('DELETE', '/api/webdav/file/:name', async ctx => {
   const c = davCfg(), name = str(ctx.params.name, 200);
@@ -4313,6 +4666,33 @@ route('POST', '/api/clear', ctx => {
 }, { admin: true });
 
 
+/* ================= WebDAV 传输层（单机模式走原生） ================= */
+// 覆盖前面那份基于 fetch 的实现：同名函数声明在后面，调用时以这份为准。
+async function davReq(c, method, url, body, headers = {}) {
+  if (!c.url) fail('还没有填写 WebDAV 地址');
+  const opts = {
+    method,
+    body: body == null ? null : body,
+    headers: { Authorization: davAuth(c), ...headers },
+  };
+  if (__davTransport) {
+    // 单机模式：交给安卓原生（支持任意方法、不受 CORS 限制、信任自签证书）
+    try {
+      return await __davTransport(url, opts);
+    } catch (e) {
+      fail('连不上 WebDAV 服务器：' + (e && e.message || e), 502);
+    }
+  }
+  let r;
+  try {
+    r = await fetch(url, { ...opts, signal: AbortSignal.timeout(90000) });
+  } catch (e) {
+    fail('连不上 WebDAV 服务器：' + (e.cause && e.cause.code || e.message), 502);
+  }
+  return r;
+}
+
+
 /* ================= 单机版初始化 ================= */
 /**
  * 首次启动时建空账套和管理员账号。可重复调用（已初始化就跳过）。
@@ -4320,6 +4700,12 @@ route('POST', '/api/clear', ctx => {
  */
 function xerpInit(opt = {}) {
   const company = String(opt.company || '我的公司');
+  // 角色播种必须在这里补一次：seedRoles() 在模块顶层就跑过了，但那时 LDB.open()
+  // 还没执行，内存表是空的；随后 open() 从 IndexedDB 读回数据时会把 sqlTables 整个
+  // 替换掉（db.js: this.sqlTables[t] = rows），顶层播下的 9 个内置角色被空表盖掉。
+  // 结果就是建完账套 roles = 0，用户管理里没有角色可选。seedRoles 内部有 COUNT 判断，
+  // 重复调用安全。
+  try { if (typeof seedRoles === 'function') seedRoles(); } catch (e) {}
   if (!getMeta('initialized', false)) {
     tx(() => {
       // 单机版首次启动是空账套，不需要 writeAll（那是给演示数据/备份恢复用的）
@@ -4404,5 +4790,8 @@ window.XerpLocal = {
   init: xerpInit,
   isInitialized: xerpIsInitialized,
   ready: () => LDB.open(),
+  // 替换 WebDAV 的底层传输：单机模式下 fetch 发不了 PROPFIND（CORS/预检），
+  // 由 boot.js 注入安卓原生的实现；服务器模式不调用它，走原生 fetch。
+  setDavTransport: fn => { __davTransport = fn || null; },
 };
 })();   // IIFE 结束

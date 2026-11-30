@@ -110,12 +110,92 @@ class LocalDB {
     this.layers = await all('layers');
     this.auditLog = await all('audit');
     // SQL 兼容层的表：一张表一个 store，直接 getAll
+    //
+    // ⚠ 真机（Android 11 / MI 9 WebView）上的数据丢失事故：
+    //   open() 的 onsuccess 里链式 load()，偶尔从 t_users 读到空数组
+    //   （同一时刻用新连接 getAll 却能读到数据 —— 首帧连接的读取可见性有问题）。
+    //   读到空之后，后续任何一次 flush() 都会把「空」写回 IndexedDB，
+    //   于是账号被真的抹掉，页面跳「创建管理员」，我一度以为是导入代码的锅。
+    //   对策：
+    //     1) 空结果重试（隔 30ms，最多 5 次）
+    //     2) 仍然为空时，标记该表「本次启动读取失败」，flush 时跳过它，
+    //        绝不把空数据写回去 —— 宁可这次不落盘，也不能抹掉用户账号。
     this.loadedFrom = {};
+    this.failedStores = this.failedStores || new Set();
     for (const t of ['users', 'sessions', 'roles', 'images']) {
-      const rows = await all('t_' + t);
-      this.sqlTables[t] = rows;
+      const key = 't_' + t;
+      let rows = await all(key);
+      for (let i = 0; i < 5 && rows.length === 0 && this.loadedFrom[t] === undefined; i++) {
+        await new Promise(r => setTimeout(r, 30));
+        rows = await all(key);
+      }
+      // 再兜底：读不到时用 localStorage 里的账号快照补回来。
+      // 真机（MI 9 / Android 11 WebView）上出现过 t_users 读成空的诡异时序问题，
+      // 一旦读成空就会被后续 flush 写回磁盘，账号彻底消失。
+      // 所以每次账号真正写入时同步存一份到 localStorage（小数据，几 KB），
+      // 读不到时用它兜底，绝不把「空」当成事实。
+      if (rows.length === 0 && (t === 'users' || t === 'roles')) {
+        const bak = this._readBackup(t);
+        if (bak && bak.length) rows = bak;
+      }
+      if (rows.length === 0 && (this.loadedFrom[t] === undefined)) {
+        this.failedStores.add(t);
+      } else {
+        this.failedStores.delete(t);
+      }
+      const arr = this.sqlTables[t];
+      if (Array.isArray(arr)) {
+        arr.length = 0;
+        for (const r of rows) arr.push(r);
+      } else {
+        this.sqlTables[t] = rows;
+      }
       this.loadedFrom[t] = rows.length;
     }
+  }
+
+  /** localStorage 账号快照（IndexedDB 读取异常的兜底） */
+  _readBackup(t) {
+    try {
+      const raw = localStorage.getItem('__xerp_bak_' + t);
+      if (!raw) return null;
+      const arr = JSON.parse(raw);
+      return Array.isArray(arr) ? arr : null;
+    } catch (e) { return null; }
+  }
+
+  _writeBackup(t, rows) {
+    try {
+      if (Array.isArray(rows) && rows.length) {
+        localStorage.setItem('__xerp_bak_' + t, JSON.stringify(rows));
+      }
+      // 空数组不写入：宁可保留上一份好的，也不把空当事实存下来
+    } catch (e) { /* 配额满了就算了，IndexedDB 才是主存储 */ }
+  }
+
+  /** 用一条全新连接读整个 store（绕过本实例 idb 连接的可见性问题） */
+  _readFresh(storeName) {
+    return new Promise(resolve => {
+      let req;
+      try { req = indexedDB.open(this.name); } catch (e) { return resolve(null); }
+      req.onsuccess = () => {
+        const d = req.result;
+        let rows = null;
+        try {
+          const tx = d.transaction(storeName, 'readonly');
+          const g = tx.objectStore(storeName).getAll();
+          g.onsuccess = () => { rows = g.result || []; };
+          g.onerror = () => { rows = null; };
+          tx.oncomplete = () => { try { d.close(); } catch (e) {} resolve(rows); };
+        } catch (e) {
+          try { d.close(); } catch (e2) {}
+          return resolve(null);
+        }
+        setTimeout(() => { try { d.close(); } catch (e) {} resolve(rows); }, 2000);
+      };
+      req.onerror = () => resolve(null);
+      setTimeout(() => resolve(null), 3000);
+    });
   }
 
   /* ---------- 落盘（异步、合并写入） ---------- */
@@ -151,12 +231,17 @@ class LocalDB {
       as.clear();
       for (const a of this.auditLog.slice(-2000)) as.put(a);
       // SQL 表：逐条 put（先清空该表再写，保证和内存一致）
+      // ⚠ 跳过「本次启动读取失败」的表：内存里那份是空的，真写下去就把磁盘上的账号抹了。
+      //   宁可这次不落盘（下次启动重读），也不能销毁用户数据。
       for (const t of ['users', 'sessions', 'roles', 'images']) {
+        if (this.failedStores && this.failedStores.has(t) && (this.sqlTables[t] || []).length === 0) continue;
         const st = tx.objectStore('t_' + t);
         st.clear();
         for (const row of this.sqlTables[t] || []) {
           st.put(row);
         }
+        // 账号/角色额外存一份到 localStorage 兜底（IndexedDB 读取异常的保险）
+        if (t === 'users' || t === 'roles') this._writeBackup(t, this.sqlTables[t]);
       }
     } catch (e) {
       this.lastFlushError = '写入失败：' + e.message;

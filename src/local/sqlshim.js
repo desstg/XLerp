@@ -49,7 +49,19 @@ class SqlDb {
   }
 
   exec(sql) {
-    // 只处理 server.js 里初始化用的 CREATE TABLE / PRAGMA / ALTER，全部忽略
+    // CREATE TABLE / PRAGMA / ALTER / BEGIN / COMMIT 这些初始化语句直接忽略。
+    // 但 DELETE FROM xxx（不带 WHERE）必须真执行——还原备份时要先清空 users / sessions
+    // 再灌新数据，以前一律 return true 会让旧账号残留（还原后本机的 tmp 账号还在）。
+    const s = String(sql || '').trim();
+    const m = /^DELETE\s+FROM\s+([a-z_][a-z0-9_]*)\s*;?$/i.exec(s);
+    if (m) {
+      const t = m[1];
+      if (!this.tables[t]) this.tables[t] = [];
+      const n = this.tables[t].length;
+      // 用 length=0 原地清空，不换数组引用（别处可能持有同一份引用）
+      this.tables[t].length = 0;
+      if (n) this.changed();
+    }
     return true;
   }
 
