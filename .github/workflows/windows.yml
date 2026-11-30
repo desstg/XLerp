@@ -65,9 +65,11 @@ jobs:
         run: |
           $exe = Get-ChildItem dist\xlerp-*-windows-x64-setup.exe | Select-Object -First 1
           if (-not $exe) { throw '未找到生成的 Windows 安装包' }
-          # Release 不存在就先建（三个工作流并发跑，谁先到谁建，其他直接传）
-          gh release view "$env:TAG" 2>$null | Out-Null
+          # 先尝试上传；Release 不存在时创建再传一次。
+          gh release upload "$env:TAG" $exe.FullName --clobber 2>$null
           if ($LASTEXITCODE -ne 0) {
             gh release create "$env:TAG" --title "XLerp $env:TAG" --notes "见 RELEASE.md" --latest
+            if ($LASTEXITCODE -ne 0) { throw "创建 Release $env:TAG 失败" }
+            gh release upload "$env:TAG" $exe.FullName --clobber
+            if ($LASTEXITCODE -ne 0) { throw "上传 EXE 到 Release 失败" }
           }
-          gh release upload "$env:TAG" $exe.FullName --clobber
