@@ -81,10 +81,9 @@ jobs:
           DMG=$(ls dist/XLerp-*-macOS-*.dmg 2>/dev/null | head -1 || true)
           if [ -z "$DMG" ]; then echo "未找到 DMG" >&2; exit 1; fi
           echo "上传 $DMG → $TAG"
-          # Release 不存在时先建一个
+          # Release 不存在就先建（三个工作流并发跑，谁先到谁建，其他直接传）
           if ! gh release view "$TAG" >/dev/null 2>&1; then
-            echo "Release $TAG 不存在，跳过上传（请先创建 Release）"
-            exit 0
+            gh release create "$TAG" --title "XLerp $TAG" --notes "见 RELEASE.md" --latest
           fi
           gh release upload "$TAG" "$DMG" --clobber
           [ -f "$DMG.sha256" ] && gh release upload "$TAG" "$DMG.sha256" --clobber

@@ -73,4 +73,9 @@ jobs:
         run: |
           $apk = Get-ChildItem dist\xlerp-*-android.apk | Select-Object -First 1
           if (-not $apk) { throw 'Android APK not found' }
+          # Release 不存在就先建（三个工作流并发跑，谁先到谁建，其他直接传）
+          gh release view "$env:TAG" 2>$null | Out-Null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create "$env:TAG" --title "XLerp $env:TAG" --notes "见 RELEASE.md" --latest
+          }
           gh release upload "$env:TAG" $apk.FullName --clobber
