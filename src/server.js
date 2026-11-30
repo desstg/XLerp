@@ -20,7 +20,7 @@ const tls = require('tls');
 const zlib = require('zlib');
 const { DatabaseSync } = require('node:sqlite');
 
-const VERSION = '2.22.3';
+const VERSION = '2.22.4';
 const argv = process.argv.slice(2);
 const arg = (name, def) => { const i = argv.indexOf('--' + name); return i >= 0 && argv[i + 1] ? argv[i + 1] : def; };
 
@@ -150,7 +150,7 @@ const TRANSFER = { col: 'transferDocs', prefix: 'DB', title: '调拨单' };
 const DEFAULT_WH = 'w1';
 
 /* ================= 模块 / 权限 ================= */
-const MODULES = { inventory: '库存管理', products: '商品管理', bom: '生产 / BOM', dashboard: '工作台', sales: '销售管理', purchase: '采购管理', parties: '客户 / 供应商', finance: '财务管理', hr: '人事管理', reports: '统计报表', medical: '医疗器械（GSP）', shipping: '物流运费' };
+const MODULES = { inventory: '库存管理', products: '商品管理', bom: '生产 / BOM', dashboard: '工作台', sales: '销售管理', purchase: '采购管理', parties: '客户 / 供应商', finance: '财务管理', hr: '人事管理', reports: '统计报表', medical: '医疗器械（GSP）', shipping: '物流运费', system: '系统' };
 const DEMO = process.env.XERP_DEMO === '1';  // 在线演示，见 HTTP 服务部分的 DEMO_BLOCK
 // 默认全开（新装用户一进来就看到完整菜单）。
 // 唯一的例外是 medical（医疗器械 GSP）——那是行业专用模块，会在商品表单里加注册证号等字段，
@@ -170,7 +170,11 @@ const PERMS = [
   ['parties', '客户 / 供应商管理', 'parties'], ['finance', '财务管理', 'finance'],
   ['expense', '报销：提交、查看自己的报销单', 'finance'], ['exp.approve', '报销审批（查看全部报销单、批准 / 驳回）', 'finance'], ['hr', '人事管理', 'hr'], ['reports', '统计报表', 'reports'],
   ['ship.view', '查看运单、快递账单与运费统计', 'shipping'], ['ship.edit', '登记运单（快递单号、称重）', 'shipping'],
-  ['ship.rate', '维护快递公司与报价', 'shipping'], ['ship.bill', '导入快递账单、对账确认', 'shipping']
+  ['ship.rate', '维护快递公司与报价', 'shipping'], ['ship.bill', '导入快递账单、对账确认', 'shipping'],
+  // 特殊键：不是某个功能的权限，而是一个「锁定标记」。
+  // 持有它的角色能打开所有页面、能填所有表单，但任何写库请求都会被拦下并提示没权限。
+  // module 写 system，enabledModules 过滤时不会误伤它。
+  ['readonly_lock', '试看模式：所有功能可打开，但不能保存任何修改', 'system']
 ];
 const PERM_KEYS = PERMS.map(p => p[0]);
 const PERM_MOD = Object.fromEntries(PERMS.map(p => [p[0], p[2]]));
@@ -188,7 +192,9 @@ const DEFAULT_ROLES = [
   ['r_prod', '商品专员', '维护商品档案（编码、规格、安全库存）', ['inv.view', 'prod.view', 'prod.edit']],
   ['r_acct', '成本会计', '查看全部单据与金额，导出对账', ['inv.view', 'inv.cost', 'inv.export', 'inv.print', 'inv.others', 'prod.view', 'finance', 'reports', 'ship.view', 'ship.bill']],
   ['r_read', '只读查询', '只能查看和打印，不能改动库存', ['inv.view', 'inv.print', 'inv.export', 'inv.others', 'prod.view']],
-  ['r_staff', '业务员', '旧版「业务员」：全部业务功能（不含用户与数据管理）', PERM_KEYS]
+  ['r_staff', '业务员', '旧版「业务员」：全部业务功能（不含用户与数据管理）', PERM_KEYS.filter(k => k !== 'readonly_lock')],
+  // v2.22.4：试看 —— 权限和业务员一样，额外带 readonly_lock，写库时被拦
+  ['r_demo', '试看', '所有功能都能打开和填写，但保存时不生效（不能改任何数据）', [...PERM_KEYS, 'readonly_lock']]
 ];
 db.exec('CREATE TABLE IF NOT EXISTS roles (id TEXT PRIMARY KEY, name TEXT UNIQUE NOT NULL, descr TEXT, perms TEXT NOT NULL, builtin INTEGER NOT NULL DEFAULT 0, sort INTEGER NOT NULL DEFAULT 0, created_at TEXT)');
 try { db.exec('ALTER TABLE users ADD COLUMN role_id TEXT'); } catch (e) {}
@@ -206,6 +212,20 @@ function seedRoles() {
   return false;
 }
 seedRoles();
+
+// v2.22.4 升级：补上「试看」角色（老库的角色表非空，seedRoles 不会重播）
+if (!getMeta('demoRole', false)) {
+  const hasDemo = db.prepare("SELECT 1 FROM roles WHERE id = 'r_demo'").get();
+  if (!hasDemo) {
+    // 业务员的全套权限 + readonly_lock（业务员本身要排除这个锁，见 DEFAULT_ROLES）
+    const demoPerms = [...PERM_KEYS, 'readonly_lock'];
+    db.prepare('INSERT INTO roles (id, name, descr, perms, builtin, sort, created_at) VALUES (?, ?, ?, ?, 1, ?, ?)')
+      .run('r_demo', '试看', '所有功能都能打开和填写，但保存时不生效（不能改任何数据）',
+        JSON.stringify(demoPerms), 99, new Date().toISOString());
+    log('已添加「试看」角色');
+  }
+  setMeta('demoRole', true);
+}
 if (!getMeta('expPerms', false)) {  // v2.1.4 升级：有「财务管理」权限的角色补上报销提交 / 审批
   for (const r of db.prepare('SELECT id, perms FROM roles').all()) {
     let ps; try { ps = JSON.parse(r.perms); } catch (e) { continue; }
@@ -276,7 +296,12 @@ const rawPerms = u => { if (u.role === 'admin') return PERM_KEYS; const r = u.ro
 function enabledModules() { const m = getMeta('settings', {}).modules; return Array.isArray(m) && m.length ? m : DEFAULT_MODULES; }
 // 实际生效的权限 = 账号权限 ∩ 已启用模块
 const seesPrice = P => ['inv.cost', 'sales', 'purchase', 'finance', 'reports', 'dashboard'].some(k => P.has(k));
-function effectivePerms(u) { const mods = new Set(enabledModules()); return new Set(rawPerms(u).filter(k => mods.has(PERM_MOD[k]))); }
+function effectivePerms(u) {
+  const mods = new Set(enabledModules());
+  // readonly_lock 是「锁定标记」不是功能权限，不参与模块过滤
+  // （settings.modules 里没有 system，强制过一下会导致锁失效）
+  return new Set(rawPerms(u).filter(k => k === 'readonly_lock' || mods.has(PERM_MOD[k])));
+}
 
 /* ================= 演示数据 ================= */
 function seed() {
@@ -5248,6 +5273,16 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'POST' || req.method === 'PUT') ctx.body = await readBody(req);
     const need = typeof r.perm === 'function' ? r.perm(ctx) : r.perm;
     if (need && !ctx.perms.has(need)) fail(`没有权限：${PERM_LABEL[need] || need}${enabledModules().includes(PERM_MOD[need]) ? '' : '（该模块未启用）'}`, 403);
+    // 试看模式：能看能点，写库一律拒绝。
+    // 白名单只放「不写业务数据」的接口：登录/退出、WebDAV 备份还原、门户接口。
+    // 管理员和没勾这个权限的角色完全不受影响。
+    if (r.auth && ctx.user && ctx.user.role !== 'admin'
+      && ctx.perms.has('readonly_lock')
+      && /^(POST|PUT|DELETE|PATCH)$/.test(req.method)
+      && !/^\/api\/(login|logout|webdav)(\/|$)/.test(url.pathname)
+      && !/^\/api\/portal\//.test(url.pathname)) {
+      fail('当前账号是试看模式，只能查看，不能保存。需要修改请让管理员调整角色权限。', 403);
+    }
     const out = await r.handler(ctx);
     if (out && out[RAW]) { res.writeHead(200, { 'Content-Type': out[RAW].type, 'Cache-Control': 'private, max-age=31536000' }); return res.end(out[RAW].body); }
     if (davTouched(req.method, url.pathname)) davLiveNotify();   // 数据有变化 → 排一次实时备份（没开就什么都不做）

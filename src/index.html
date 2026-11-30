@@ -290,7 +290,7 @@ html.printing #printRoot{display:block;position:fixed;inset:0;background:#fff;z-
 .doc-sum b{font-size:16px}
 .confirm-ic{width:48px;height:48px;border-radius:50%;display:grid;place-items:center;margin-bottom:12px}
 
-.toasts{position:fixed;top:20px;left:50%;transform:translateX(-50%);z-index:200;display:flex;flex-direction:column;gap:8px;align-items:center}
+.toasts{position:fixed;top:20px;left:50%;transform:translateX(-50%);z-index:20000;display:flex;flex-direction:column;gap:8px;align-items:center}
 .toast{background:var(--panel);border:1px solid var(--border);box-shadow:0 10px 30px rgba(0,0,0,.15);border-radius:10px;padding:10px 16px;display:flex;align-items:center;gap:8px;animation:pop .2s;font-weight:500}
 .toast.success svg{color:var(--green)}.toast.error svg{color:var(--red)}.toast.info svg{color:var(--blue)}
 .setting-row{display:flex;justify-content:space-between;align-items:center;padding:16px 0;border-bottom:1px solid var(--border);gap:16px}
@@ -3426,7 +3426,11 @@ async function reload() {
   db = {warehouses:[], transferDocs:[], batches:[], serials:[], carriers:[], shipments:[], shipBills:[], deliveries:[], expenses:[], advances:[], partyPayments:[], projects:[], ...d.data, settings:{...d.settings, version:d.version, theme:db.settings.theme, pageSize:db.settings.pageSize, user:ME.name}};
   return changed;
 }
-// 发起写操作 → 成功后重新拉取数据并刷新界面；失败则提示错误并保持弹窗
+// 发起写操作 → 成功后重新拉取数据并刷新界面
+// 失败：关掉表单、回到列表，再提示原因。
+//   以前只 toast 不关弹窗，手机端弹窗遮罩层级比 toast 高，
+//   提示被盖住，用户以为「点了保存没反应」，得手动关掉弹窗才看见。
+//   现在先 closeModal() 再 toast，保证提示一定露在最上层。
 async function mutate(method, path, body, msg) {
   try {
     const r = await api(method, path, body);
@@ -3434,7 +3438,12 @@ async function mutate(method, path, body, msg) {
     if (msg) toast(typeof msg === 'function' ? msg(r) : msg);
     render();
     return r || true;
-  } catch (e) { toast(e.message, 'error'); return null; }
+  } catch (e) {
+    closeModal();
+    render();
+    toast(e.message, 'error');
+    return null;
+  }
 }
 
 /* ---------- 登录 ---------- */
