@@ -82,6 +82,3 @@ jobs:
           }
           gh release upload "$env:TAG" $apk.FullName --clobber
           if ($LASTEXITCODE -ne 0) { throw "上传 APK 到 Release 失败" }
-            gh release upload "$env:TAG" $apk.FullName --clobber
-            if ($LASTEXITCODE -ne 0) { throw "上传 APK 到 Release 失败" }
-          }
