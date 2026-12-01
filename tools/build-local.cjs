@@ -182,6 +182,11 @@ parts.push(`
 // 覆盖前面那份基于 fetch 的实现：同名函数声明在后面，调用时以这份为准。
 async function davReq(c, method, url, body, headers = {}) {
   if (!c.url) fail('还没有填写 WebDAV 地址');
+  // 三项齐全才连：地址 + 用户名 + 密码。缺账号密码立即报错，
+  // 否则没凭据的 PROPFIND 会一直挂到 90 秒超时（手机端表现为页面卡死）。
+  // 备份目录为空不算缺——davJoin 会用默认值。
+  if (!String(c.user || '').trim()) fail('请先填写 WebDAV 用户名', 400);
+  if (!String(c.pass || '')) fail('请先填写 WebDAV 密码', 400);
   const opts = {
     method,
     body: body == null ? null : body,

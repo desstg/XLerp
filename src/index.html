@@ -3508,6 +3508,11 @@ async function testServer() {
 /* ---------- 单机模式首次使用：建账套 + 管理员 ---------- */
 function localSetupPage() {
   $('#login').classList.add('show');
+  // 建账页也要藏底栏：和 showLogin() 一样加 class + 直接设 display，
+  // 不等 syncTabbar 的延迟同步（新装 App 首帧就会露出底栏）
+  document.documentElement.classList.add('zhj-login-page');
+  const __bar = document.getElementById('mTabbar');
+  if (__bar) __bar.style.display = 'none';
   $('#localSetup').style.display = '';
   $('#loginForm').style.display = 'none';
   const btn = $('#lsBtn');
@@ -8061,10 +8066,19 @@ function orderPayEntry(base, pid, opts = {}) {
       draw();
     };
     window.__zpDate = () => {
-      const inp = document.createElement('input'); inp.type = 'date'; inp.value = st.date;
-      inp.style.cssText = 'position:fixed;left:-9999px'; document.body.appendChild(inp);
+      const inp = document.createElement('input');
+      inp.type = 'date';
+      inp.value = st.date;
+      // 必须在可视区内（屏幕外元素 WebView 不认 click），用 opacity 藏起来
+      inp.style.cssText = 'position:fixed;left:50%;top:50%;width:1px;height:1px;opacity:0;border:0;padding:0;margin:0;pointer-events:none';
+      document.body.appendChild(inp);
       inp.onchange = () => { if (inp.value) st.date = inp.value; inp.remove(); draw(); };
-      inp.showPicker ? inp.showPicker() : inp.click();
+      // 等布局完成再点：刚 append 立刻 click() 不触发
+      requestAnimationFrame(() => {
+        try { inp.focus(); } catch (e) {}
+        if (inp.showPicker) { try { inp.showPicker(); return; } catch (e) {} }
+        inp.click();
+      });
     };
     window.__zpRepick = () => {
       if (opts.inline) { zhjPickParty(C.party, pid2 => orderPayEntry(base, pid2, opts)); return; }
@@ -14143,7 +14157,7 @@ function davMobile() {
   const davSaveCfg = async patch => {
     const D = R.status; if (!D) return false;
     const body = {
-      url: D.url || '', user: D.user || '', dir: D.dir || 'xerp-backup',
+      url: D.url || '', user: D.user || '', dir: D.dir || 'xlerp-backup',
       mode: D.mode || 'manual',
       cronTimes: Array.isArray(D.cronTimes) ? D.cronTimes : [480, 720, 1200],
       keep: +D.keep || 7,
@@ -14233,7 +14247,7 @@ function davMobile() {
         ${row('cloud', '服务器地址', esc(D.url || '未设置'), 'davEdit', 'url')}
         ${row('user', '用户名', esc(D.user || '未设置'), 'davEdit', 'user')}
         ${row('id', '密码', D.hasPass ? '••••••' : '未设置', 'davEdit', 'pass')}
-        ${row('list', '备份目录', esc(D.dir || 'xerp-backup'), 'davEdit', 'dir')}
+        ${row('list', '备份目录', esc(D.dir || 'xlerp-backup'), 'davEdit', 'dir')}
       </div>
       <div class="dav-grp">备份方式<span class="dav-grp-tip">三选一</span></div>
       <div class="dav-card">${MODE_DEF.map(modeRow).join('')}</div>
@@ -14299,7 +14313,7 @@ function davDraw() {
           <label class="field"><span>密码${DAV.hasPass ? '（已保存，留空不修改）' : ''}</span><input id="davPass" type="password" autocomplete="new-password" placeholder="${DAV.hasPass ? '******' : 'WebDAV 密码'}"></label>
         </div>
         <div class="grid g2" style="gap:12px">
-          <label class="field"><span>备份目录</span><input id="davDir" value="${esc(DAV.dir || 'xerp-backup')}" placeholder="xerp-backup"></label>
+          <label class="field"><span>备份目录</span><input id="davDir" value="${esc(DAV.dir || 'xlerp-backup')}" placeholder="xlerp-backup"></label>
           <label class="field"><span>保留最近几天（1-10）</span><input id="davKeep" type="number" min="1" max="10" value="${+DAV.keep || 7}"></label>
         </div>
         <label class="field" style="margin-top:10px"><span>两次备份最小间隔（实时模式用）</span>
@@ -14329,7 +14343,7 @@ function davDraw() {
       </div></div>
       <div class="card"><div class="card-head"><h3>备份状态</h3></div><div class="card-body">
         <div class="setting-row"><div class="sr-group"><b>上次备份</b><small>${DAV.last ? esc(fmtTime(DAV.last)) : '还没有备份过'}</small></div><span class="badge ${DAV.last ? 'green' : 'orange'}">${DAV.last ? '正常' : '未备份'}</span></div>
-        <div class="setting-row"><div class="sr-group"><b>云端文件</b><small>目录 <code>${esc(DAV.dir || 'xerp-backup')}</code>，保留最近 ${+DAV.keep || 7} 天</small></div><span class="badge blue">${files.length} 个文件</span></div>
+        <div class="setting-row"><div class="sr-group"><b>云端文件</b><small>目录 <code>${esc(DAV.dir || 'xlerp-backup')}</code>，保留最近 ${+DAV.keep || 7} 天</small></div><span class="badge blue">${files.length} 个文件</span></div>
         <div class="setting-row"><div class="sr-group"><b>备份方式</b><small>${({ manual: '手动：只在点「立即备份」时备份（全量）', cron: '定时：每天 ' + davTimesText(DAV.cronTimes) + ' 各备份一次', live: '实时：数据变动后备份，最小间隔 ' + (+DAV.liveGap || 30) + ' 分钟' })[DAV.mode || 'manual']}</small></div><span class="badge ${DAV.mode === 'cron' || DAV.mode === 'live' ? 'green' : ''}">${({ manual: '手动', cron: '定时', live: '实时' })[DAV.mode || 'manual']}</span></div>
         ${DAV.mode === 'cron' ? `<div class="setting-row"><div class="sr-group"><b>定时时刻</b><small>${esc(davTimesText(DAV.cronTimes))}（24 小时制）</small></div><span class="badge blue">${(DAV.cronTimes || []).length} 个</span></div>` : ''}
         ${DAV.mode === 'live' ? `<div class="setting-row"><div class="sr-group"><b>实时备份</b><small>${DAV.liveLast ? '最近 ' + esc(fmtTime(DAV.liveLast)) : '还没有触发过'}${+DAV.liveCount ? '，今天 ' + (+DAV.liveCount) + ' 次' : ''}</small></div><span class="badge ${DAV.liveError ? 'red' : 'green'}">${DAV.liveError ? '出错' : '已开启'}</span></div>` : ''}
@@ -14350,7 +14364,7 @@ function davDraw() {
 // 收集表单里的连接信息，测试/备份时直接带上，不用先点保存
 function davForm() {
   const val = id => { const el = document.getElementById(id); return el ? el.value.trim() : ''; };
-  const o = { url: val('davUrl'), user: val('davUser'), dir: val('davDir') || 'xerp-backup' };
+  const o = { url: val('davUrl'), user: val('davUser'), dir: val('davDir') || 'xlerp-backup' };
   const p = document.getElementById('davPass');
   if (p && p.value) o.pass = p.value;
   return o;
@@ -14359,7 +14373,7 @@ async function davSave(silent) {
   const val = id => { const el = document.getElementById(id); return el ? el.value.trim() : ''; };
   const modeEl = document.querySelector('input[name="davMode"]:checked');
   const body = {
-    url: val('davUrl'), user: val('davUser'), dir: val('davDir') || 'xerp-backup',
+    url: val('davUrl'), user: val('davUser'), dir: val('davDir') || 'xlerp-backup',
     keep: +val('davKeep') || 7,
     liveGap: +val('davLiveGap') || 30,
     mode: modeEl ? modeEl.value : 'manual',
@@ -15301,7 +15315,7 @@ function setUsers(body) {
         <span class="ri">${ic('user')}</span>
         <div class="tx"><b>${esc(u.name)}${u.id === ME.id ? ' <span style="color:var(--zhj);font-size:12px">当前</span>' : ''}</b>
           <small>${esc(u.username)} · ${esc(u.roleName)}${u.role === 'admin' ? ' · 全部权限' : ' · ' + u.perms.length + ' 项权限'}</small></div>
-        <span class="ar"></span>
+        ${u.id === ME.id ? '<span class="ar"></span>' : `<span data-act="userDel" data-id="${u.id}" style="color:#e05a5a;font-size:13px;padding:6px 10px;flex:none">删除</span><span class="ar"></span>`}
       </div>`).join('')}
     </div>`;
   }).catch(e => { body.innerHTML = `<div class="set-sec" style="padding:16px;color:var(--red)">${esc(e.message)}</div>`; });
@@ -15316,7 +15330,7 @@ function setRoles(body) {
         <span class="ri">${ic('id')}</span>
         <div class="tx"><b>${esc(r.name)}${r.builtin ? ' <span style="color:#9aa3ad;font-size:12px">预置</span>' : ''}</b>
           <small>${esc(r.descr || '无说明')} · ${r.users} 个账号</small></div>
-        <span class="ar"></span>
+        ${r.builtin ? '<span class="ar"></span>' : `<span data-act="roleDel" data-id="${r.id}" style="color:#e05a5a;font-size:13px;padding:6px 10px;flex:none">删除</span><span class="ar"></span>`}
       </div>`).join('')}
     </div>
     <div class="set-note">「管理员」为系统内置角色，拥有全部权限，不在此列出。</div>`;
@@ -16263,7 +16277,10 @@ function syncTabbar() {
   if (!bar) return;
   // 登录页（含「连接服务器」页）不显示底栏：那时候还没进系统，底栏上的按钮全点不动
   const lg = document.getElementById('login');
-  const onLogin = !!(lg && lg.classList.contains('show'));
+  // 登录页 / 新建账套页：只要 #login 实际显示就藏底栏。
+  // ⚠ 不能用 offsetParent —— #login 是 position:fixed，offsetParent 恒为 null。
+  // 用「有 show class + 计算样式 display 不是 none」双重判断。
+  const onLogin = !!(lg && lg.classList.contains('show') && getComputedStyle(lg).display !== 'none');
   de.classList.toggle('zhj-login-page', onLogin);
   const hide = !IS_MOBILE || onLogin || hasOb || hasForm;
   bar.style.display = hide ? 'none' : '';
@@ -17443,7 +17460,7 @@ const A = {
       url:      { t: '服务器地址', v: D.url || '', ph: 'https://dav.jianguoyun.com/dav/', type: 'url' },
       user:     { t: '用户名', v: D.user || '', ph: 'WebDAV 用户名', type: 'text' },
       pass:     { t: '密码', v: '', ph: D.hasPass ? '已保存，留空则不修改' : 'WebDAV 密码', type: 'password' },
-      dir:      { t: '备份目录', v: D.dir || 'xerp-backup', ph: 'xerp-backup', type: 'text' },
+      dir:      { t: '备份目录', v: D.dir || 'xlerp-backup', ph: 'xlerp-backup', type: 'text' },
       keep:     { t: '保留最近几天', v: +D.keep || 7, ph: '1-10', type: 'number' },
       liveGap:  { t: '两次备份最小间隔', v: +D.liveGap || 30, type: 'select', opts: [[5, '5 分钟'], [10, '10 分钟'], [30, '30 分钟'], [60, '1 小时'], [120, '2 小时']] },
     }[key];
@@ -17476,7 +17493,7 @@ const A = {
       const val = String(el.value || '').trim();
       if (key !== 'pass' && !val) { toast('不能为空', 'error'); return; }
       const body = {
-        url: D.url || '', user: D.user || '', dir: D.dir || 'xerp-backup',
+        url: D.url || '', user: D.user || '', dir: D.dir || 'xlerp-backup',
         keep: +D.keep || 7,
         mode: D.mode || 'manual',
         cronTimes: Array.isArray(D.cronTimes) ? D.cronTimes : [480, 720, 1200],
@@ -17628,7 +17645,7 @@ const A = {
         <span class="nv-r"><span class="ico" data-act="davRefreshM">${ic('refresh')}</span></span>
       </div>
       <div class="dav-body" style="padding-bottom:${selCount ? 96 : 24}px">
-        <div class="dav-grp">共 ${all.length} 个${list.length !== all.length ? ` · 筛选出 ${list.length} 个` : ''} · 目录 <code>${esc(D.dir || 'xerp-backup')}</code></div>
+        <div class="dav-grp">共 ${all.length} 个${list.length !== all.length ? ` · 筛选出 ${list.length} 个` : ''} · 目录 <code>${esc(D.dir || 'xlerp-backup')}</code></div>
         <div class="dav-seg">${RANGES.map(([k, l]) => `<b class="${k === curRange ? 'on' : ''}" data-act="davRange" data-id="${k}">${l}</b>`).join('')}</div>
         <div class="dav-card">${body}</div>
         ${hasMore ? `<div class="dav-more" data-act="davMorePage">继续加载（还有 ${list.length - shown.length} 个）</div>` : (list.length ? `<div class="dav-end">— 到底了 · 共 ${list.length} 个 —</div>` : '')}
@@ -17772,7 +17789,7 @@ const A = {
     if (!D) return;
     toast('正在测试连接…', 'info');
     try {
-      const r = await api('POST', '/api/webdav/test', { url: D.url || '', user: D.user || '', dir: D.dir || 'xerp-backup' });
+      const r = await api('POST', '/api/webdav/test', { url: D.url || '', user: D.user || '', dir: D.dir || 'xlerp-backup' });
       toast(r.ok === false ? (r.error || '连接失败') : '连接正常', r.ok === false ? 'error' : 'success');
     } catch (e) { toast(e.message, 'error'); }
   },
@@ -17808,7 +17825,7 @@ const A = {
       close();
       try {
         await api('POST', '/api/webdav/config', {
-          url: D.url || '', user: D.user || '', dir: D.dir || 'xerp-backup',
+          url: D.url || '', user: D.user || '', dir: D.dir || 'xlerp-backup',
           keep: +D.keep || 7, mode: D.mode || 'cron', cronTimes: arr,
           incr: D.incr !== false, liveGap: +D.liveGap || 30,
         });
@@ -17826,7 +17843,7 @@ const A = {
       close();
       try {
         await api('POST', '/api/webdav/config', {
-          url: D.url || '', user: D.user || '', dir: D.dir || 'xerp-backup',
+          url: D.url || '', user: D.user || '', dir: D.dir || 'xlerp-backup',
           keep: +D.keep || 7, mode: D.mode || 'cron', cronTimes: uniq,
           incr: D.incr !== false, liveGap: +D.liveGap || 30,
         });
@@ -17849,7 +17866,7 @@ const A = {
     const uniq = [...new Set(arr)].sort((a, b) => a - b);
     try {
       await api('POST', '/api/webdav/config', {
-        url: D.url || '', user: D.user || '', dir: D.dir || 'xerp-backup',
+        url: D.url || '', user: D.user || '', dir: D.dir || 'xlerp-backup',
         keep: +D.keep || 7, mode: D.mode || 'cron', cronTimes: uniq,
         incr: D.incr !== false, liveGap: +D.liveGap || 30,
       });
@@ -18115,8 +18132,23 @@ const A = {
   userEdit: id => userEdit(id),
   roleEdit: id => roleEdit(id),
   roleCopy: id => roleEdit(id, true),
-  roleDel: id => { const r = ROLES.find(x => x.id === id); confirmBox(r.users ? `还有 ${r.users} 个账号使用「${esc(r.name)}」，请先给他们换角色。` : `确定删除角色「${esc(r.name)}」吗？`, () => { if (!r.users) mutate('DELETE', '/api/roles/' + id, undefined, '角色已删除'); }, r.users ? {title:'无法删除', danger:false, okText:'知道了'} : {}); },
-  userDel: id => { const u = USERS.find(x => x.id === id); confirmBox(`确定删除用户「${esc(u.name)}（${esc(u.username)}）」吗？`, () => mutate('DELETE', '/api/users/' + id, undefined, '用户已删除')); },
+  roleDel: (id, el) => {
+    if (el && el.stopPropagation) el.stopPropagation();
+    const r = ROLES.find(x => x.id === id);
+    if (!r) return;
+    if (r.users) return toast(`还有 ${r.users} 个账号使用「${r.name}」，请先给他们换角色`, 'error');
+    confirmBox(`确定删除角色「${esc(r.name)}」吗？删除后不能恢复。`,
+      () => mutate('DELETE', '/api/roles/' + id, undefined, '角色已删除'),
+      { title: '删除角色', danger: true, okText: '删除' });
+  },
+  userDel: (id, el) => {
+    if (el && el.stopPropagation) el.stopPropagation();   // 别让整行的「编辑」也触发
+    const u = USERS.find(x => x.id === id);
+    if (!u) return;
+    confirmBox(`确定删除用户「${esc(u.name)}（${esc(u.username)}）」吗？删除后该账号无法登录，已开的单据保留。`,
+      () => mutate('DELETE', '/api/users/' + id, undefined, '用户已删除'),
+      { title: '删除用户', danger: true, okText: '删除' });
+  },
   backup: async () => {
     try {
       const d = await api('GET', '/api/backup');
@@ -18135,7 +18167,8 @@ document.addEventListener('click', e => {
   if (!e.target.closest('.bell-wrap')) $('#bellDrop').classList.remove('show');
   if (!el || el.disabled) return;
   const fn = A[el.dataset.act];
-  if (fn) { if (el.tagName !== 'INPUT') e.preventDefault(); fn(el.dataset.id, el); }
+  // 日期选择要保留用户手势：preventDefault 会让内部的 click() 弹不出原生日历
+  if (fn) { if (el.tagName !== 'INPUT' && el.dataset.act !== 'zhjPayPickDate') e.preventDefault(); fn(el.dataset.id, el); }
 });
 document.addEventListener('input', e => { const k = e.target.dataset.search; if (k) { const st = getState(k); st.q = e.target.value; st.page = 1; renderList(k); } });
 document.addEventListener('change', e => {

@@ -10,7 +10,7 @@
  *   - 不含 HTTP 服务、日志文件、远程访问、快递鸟、消息推送、演示数据
  * 业务规则（库存、批次、成本、单据状态机、权限）与服务器版完全一致。
  */
-const VERSION = '2.22.4';
+const VERSION = '2.22.5';
 const argv = [];
 const arg = (name, def) => def;
 
@@ -3219,7 +3219,7 @@ function autoBackup() {
 /* ================= WebDAV 备份 / 还原（替代原来的付费云服务） =================
  * 只依赖用户自己的 WebDAV 服务器（群晖 WebDAV Server、坚果云、Nextcloud 等均可），
  * 备份内容是 /api/backup 那份 JSON，还原走同一套 restore()。 */
-const DAV_DEF_DIR = 'xerp-backup';
+const DAV_DEF_DIR = 'xlerp-backup';
 // v2.22.3：保留天数上限从 30 降到 10（旧配置里的 15/30 读出来会自动压到 10）
 /* ---------------- WebDAV 配置 ----------------
  * 触发方式三选一，互斥（mode）：
@@ -3337,6 +3337,12 @@ function davJoin(c, name = '') {
 }
 async function davReq(c, method, url, body, headers = {}) {
   if (!c.url) fail('还没有填写 WebDAV 地址');
+  // 三项齐全才连：地址 + 用户名 + 密码。
+  // 只填了地址就发请求的话，没凭据的 PROPFIND 会一直挂到 90 秒超时，
+  // 手机端表现为「填完地址页面卡死，账号密码也填不了」。
+  // 备份目录为空不算缺——davJoin 会用默认值 xlerp-backup。
+  if (!String(c.user || '').trim()) fail('请先填写 WebDAV 用户名', 400);
+  if (!String(c.pass || '')) fail('请先填写 WebDAV 密码', 400);
   let r;
   try {
     r = await fetch(url, {
@@ -4695,6 +4701,11 @@ route('POST', '/api/clear', ctx => {
 // 覆盖前面那份基于 fetch 的实现：同名函数声明在后面，调用时以这份为准。
 async function davReq(c, method, url, body, headers = {}) {
   if (!c.url) fail('还没有填写 WebDAV 地址');
+  // 三项齐全才连：地址 + 用户名 + 密码。缺账号密码立即报错，
+  // 否则没凭据的 PROPFIND 会一直挂到 90 秒超时（手机端表现为页面卡死）。
+  // 备份目录为空不算缺——davJoin 会用默认值。
+  if (!String(c.user || '').trim()) fail('请先填写 WebDAV 用户名', 400);
+  if (!String(c.pass || '')) fail('请先填写 WebDAV 密码', 400);
   const opts = {
     method,
     body: body == null ? null : body,
