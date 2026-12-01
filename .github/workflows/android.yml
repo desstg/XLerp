@@ -73,12 +73,15 @@ jobs:
         run: |
           $apk = Get-ChildItem dist\xlerp-*-android.apk | Select-Object -First 1
           if (-not $apk) { throw 'Android APK not found' }
-          # 先尝试上传；Release 不存在时 gh 会报错，这时创建再传一次。
-          # 不用 gh release view 预检 —— 它在不同 gh 版本/网络抖动下退出码不可靠。
-          gh release upload "$env:TAG" $apk.FullName --clobber 2>$null
+          # Release 不存在就先建，然后上传。
+          # 不用「先试后建」：gh 版本差异下失败退出码不可靠，直接预检更稳。
+          gh release view "$env:TAG" | Out-Null
           if ($LASTEXITCODE -ne 0) {
             gh release create "$env:TAG" --title "XLerp $env:TAG" --notes "见 RELEASE.md" --latest
             if ($LASTEXITCODE -ne 0) { throw "创建 Release $env:TAG 失败" }
+          }
+          gh release upload "$env:TAG" $apk.FullName --clobber
+          if ($LASTEXITCODE -ne 0) { throw "上传 APK 到 Release 失败" }
             gh release upload "$env:TAG" $apk.FullName --clobber
             if ($LASTEXITCODE -ne 0) { throw "上传 APK 到 Release 失败" }
           }
