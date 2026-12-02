@@ -81,7 +81,20 @@ jobs:
           # 不用「先试后建」：gh 版本差异下失败退出码不可靠，直接预检更稳。
           gh release view "$env:TAG" | Out-Null
           if ($LASTEXITCODE -ne 0) {
-            gh release create "$env:TAG" --title "XLerp $env:TAG" --notes "见 RELEASE.md" --latest
+            # 标题格式统一为「v2.22.5 · 一句话摘要」，摘要取自 RELEASE.md
+            # 「## 本版更新」下面第一个加粗行，取不到就只用版本号。
+            $title = $env:TAG
+            if (Test-Path RELEASE.md) {
+              $rm = Get-Content RELEASE.md -Encoding UTF8
+              $start = ($rm | Select-String -Pattern '^## 本版更新' | Select-Object -First 1).LineNumber
+              if ($start) {
+                $sum = ($rm[$start..([Math]::Min($rm.Count - 1, $start + 6))] |
+                        Where-Object { $_ -match '^\*\*(.+?)\*\*' } | Select-Object -First 1)
+                if ($sum -and $sum -match '^\*\*(.+?)\*\*') { $title = "$env:TAG · $($Matches[1])" }
+              }
+            }
+            Write-Host "Release 标题: $title"
+            gh release create "$env:TAG" --title "$title" --notes "见 RELEASE.md" --latest
             if ($LASTEXITCODE -ne 0) { throw "创建 Release $env:TAG 失败" }
           }
           gh release upload "$env:TAG" $apk.FullName --clobber

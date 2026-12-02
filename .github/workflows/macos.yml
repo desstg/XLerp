@@ -83,7 +83,15 @@ jobs:
           echo "上传 $DMG → $TAG"
           # Release 不存在就先建（三个工作流并发跑，谁先到谁建，其他直接传）
           if ! gh release view "$TAG" >/dev/null 2>&1; then
-            gh release create "$TAG" --title "XLerp $TAG" --notes "见 RELEASE.md" --latest
+            # 标题格式统一为「v2.22.5 · 一句话摘要」，摘要取自 RELEASE.md
+            # 「## 本版更新」下面第一行加粗文字，取不到就只用版本号。
+            TITLE="$TAG"
+            if [ -f RELEASE.md ]; then
+              SUM=$(awk '/^## 本版更新/{f=1;next} f&&/^\*\*.+\*\*/{gsub(/^\*\*|\*\*$/,"");print;exit}' RELEASE.md | head -1)
+              [ -n "$SUM" ] && TITLE="$TAG · $SUM"
+            fi
+            echo "Release 标题: $TITLE"
+            gh release create "$TAG" --title "$TITLE" --notes "见 RELEASE.md" --latest
           fi
           gh release upload "$TAG" "$DMG" --clobber
           [ -f "$DMG.sha256" ] && gh release upload "$TAG" "$DMG.sha256" --clobber
