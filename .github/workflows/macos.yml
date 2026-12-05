@@ -3,10 +3,11 @@
 # - 自动上传为对应 GitHub Release 的附件
 #
 # 关于架构：
-#   默认构建 arm64（Apple Silicon，2020 年后的 Mac 都是这个）。
-#   Intel Mac 用户可以用 Rosetta 2 跑 arm64 版，或者手动触发时把 arch 填 x64。
-#   不默认双架构的原因：免费账号的 Actions 并发数很低，两个 macOS 作业同时跑
-#   会互相抢占，实测 macos-14 一启动就被 cancelled、macos-13 无限排队。
+#   默认同时出 arm64（Apple Silicon）和 x64（Intel）两个 DMG。
+#   两次构建在**同一个 job 里串行**跑，不占额外并发 —— 免费账号并发数低，
+#   两个 macOS 作业并行会互相抢占（实测一个 cancelled、一个无限排队）。
+#   build-mac.sh 只是下载对应架构的 Electron 再组装，不需要真的在 Intel 机器上跑，
+#   所以 arm64 runner 上交叉出 x64 包是可靠的。
 #
 # 不签名：Apple 公证要 $99/年开发者账号。用户首次打开需要
 #   右键 →「打开」，或者跑 xattr -dr com.apple.quarantine /Applications/XLerp.app
@@ -21,16 +22,16 @@ on:
         description: '要发布附件的版本标签（如 v2.22.0，留空只做构建测试）'
         required: false
       arch:
-        description: '构建架构：arm64（默认，Apple Silicon）或 x64（Intel）'
+        description: '构建架构：both（默认，Apple Silicon + Intel）/ arm64 / x64'
         required: false
-        default: 'arm64'
+        default: 'both'
 
 permissions:
   contents: write
 
 env:
   TAG: ${{ inputs.tag || (startsWith(github.ref, 'refs/tags/v') && github.ref_name) || '' }}
-  ARCH: ${{ inputs.arch || 'arm64' }}
+  ARCH: ${{ inputs.arch || 'both' }}
 
 jobs:
   build:
@@ -51,25 +52,36 @@ jobs:
 
       - name: 环境信息
         run: |
-          echo "架构: $(uname -m)"
+          echo "主机架构: $(uname -m)"
           echo "目标: $ARCH"
           echo "版本标签: ${TAG:-（仅构建不发布）}"
           sw_vers
 
       - name: 构建 DMG
-        env:
-          TARGET_ARCH: ${{ env.ARCH }}
         run: |
+          set -euo pipefail
           chmod +x mac/build-mac.sh
-          ./mac/build-mac.sh
+          # both → 串行出两个包；也可以只出某一个
+          if [ "$ARCH" = "both" ]; then ARCHES="arm64 x64"; else ARCHES="$ARCH"; fi
+          mkdir -p dist/mac-out
+          for a in $ARCHES; do
+            echo "================ 构建 $a ================"
+            TARGET_ARCH="$a" ./mac/build-mac.sh
+            # build-mac.sh 开头会 rm dist/XLerp-*-macOS-*.dmg（清自己上次的产物），
+            # 所以每个架构打完立刻挪到子目录，否则第二个架构会把第一个删掉。
+            mv dist/XLerp-*-macOS-"$a".dmg        dist/mac-out/
+            mv dist/XLerp-*-macOS-"$a".dmg.sha256 dist/mac-out/
+          done
+          echo "================ 产物 ================"
+          ls -lh dist/mac-out/
 
       - name: 上传构建产物（Artifacts）
         uses: actions/upload-artifact@v4
         with:
-          name: xlerp-macos-${{ env.ARCH }}
+          name: xlerp-macos-dmg
           path: |
-            dist/XLerp-*-macOS-*.dmg
-            dist/XLerp-*-macOS-*.dmg.sha256
+            dist/mac-out/XLerp-*-macOS-*.dmg
+            dist/mac-out/XLerp-*-macOS-*.dmg.sha256
           if-no-files-found: error
 
       - name: 上传 DMG 到 GitHub Release
@@ -77,10 +89,10 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          set -e
-          DMG=$(ls dist/XLerp-*-macOS-*.dmg 2>/dev/null | head -1 || true)
-          if [ -z "$DMG" ]; then echo "未找到 DMG" >&2; exit 1; fi
-          echo "上传 $DMG → $TAG"
+          set -euo pipefail
+          COUNT=$(ls dist/mac-out/XLerp-*-macOS-*.dmg 2>/dev/null | wc -l | tr -d ' ')
+          if [ "$COUNT" = "0" ]; then echo "未找到 DMG" >&2; exit 1; fi
+          echo "共 $COUNT 个 DMG → $TAG"
           # Release 不存在就先建（三个工作流并发跑，谁先到谁建，其他直接传）
           if ! gh release view "$TAG" >/dev/null 2>&1; then
             # 标题格式统一为「v2.22.6 · 一句话摘要」。
@@ -95,6 +107,9 @@ jobs:
             echo "Release 标题: $TITLE"
             gh release create "$TAG" --title "$TITLE" --notes "见 RELEASE.md" --latest
           fi
-          gh release upload "$TAG" "$DMG" --clobber
-          [ -f "$DMG.sha256" ] && gh release upload "$TAG" "$DMG.sha256" --clobber
+          for f in dist/mac-out/XLerp-*-macOS-*.dmg dist/mac-out/XLerp-*-macOS-*.dmg.sha256; do
+            [ -f "$f" ] || continue
+            echo "上传 $f"
+            gh release upload "$TAG" "$f" --clobber
+          done
           echo "完成"
