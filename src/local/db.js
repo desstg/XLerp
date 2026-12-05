@@ -129,12 +129,18 @@ class LocalDB {
         await new Promise(r => setTimeout(r, 30));
         rows = await all(key);
       }
-      // 再兜底：读不到时用 localStorage 里的账号快照补回来。
+      // 再兜底：读不到时用 localStorage 里的快照补回来。
       // 真机（MI 9 / Android 11 WebView）上出现过 t_users 读成空的诡异时序问题，
       // 一旦读成空就会被后续 flush 写回磁盘，账号彻底消失。
-      // 所以每次账号真正写入时同步存一份到 localStorage（小数据，几 KB），
+      // 所以每次真正写入时同步存一份到 localStorage（小数据，几 KB），
       // 读不到时用它兜底，绝不把「空」当成事实。
-      if (rows.length === 0 && (t === 'users' || t === 'roles')) {
+      //
+      // ⚠ sessions 也必须兜底（2026-12-05 补）：
+      //   v2.22.3 只给 users / roles 做了兜底，漏了 sessions。
+      //   真机上 t_sessions 读成空 → boot() 里 localTokenValid() 返回 false
+      //   → 每次关掉 App 重开都要求重新登录（用户反馈的正是这个）。
+      //   会话丢了不是致命数据（大不了重登），但体验上是「记不住登录」。
+      if (rows.length === 0 && (t === 'users' || t === 'roles' || t === 'sessions')) {
         const bak = this._readBackup(t);
         if (bak && bak.length) rows = bak;
       }
@@ -240,8 +246,9 @@ class LocalDB {
         for (const row of this.sqlTables[t] || []) {
           st.put(row);
         }
-        // 账号/角色额外存一份到 localStorage 兜底（IndexedDB 读取异常的保险）
-        if (t === 'users' || t === 'roles') this._writeBackup(t, this.sqlTables[t]);
+        // 账号/角色/会话额外存一份到 localStorage 兜底（IndexedDB 读取异常的保险）
+        // sessions 一并存：漏了它会导致「每次开 App 都要重新登录」
+        if (t === 'users' || t === 'roles' || t === 'sessions') this._writeBackup(t, this.sqlTables[t]);
       }
     } catch (e) {
       this.lastFlushError = '写入失败：' + e.message;

@@ -52,6 +52,17 @@
     localStorage.removeItem(LSKEY);
   }
 
+  /**
+   * 取当前 token。两个键的写入格式不同：local_token 是原始串，
+   * erp_token 经前端 LS.set() 走 JSON.stringify 存成了带引号的串。
+   * 不统一去引号的话，拿去和 sessions.token 比对会永远对不上（表现为「登录态莫名失效」）。
+   */
+  function tokenOf() {
+    const raw = localStorage.getItem(LSKEY) || localStorage.getItem('erp_token') || '';
+    if (!raw || raw === 'null') return '';
+    return String(raw).replace(/^"|"$/g, '');
+  }
+
   /** 单机模式的请求分发：直接调 server.js 的业务代码 */
   async function localApi(method, path, body) {
     // WebDAV 要发 PROPFIND/PUT 这类请求，WebView 里会被 CORS 和预检拦住，
@@ -63,8 +74,7 @@
         return await davViaNative(method, path, body);
       }
     }
-    // token 两个键都认：单机专用 local_token 优先，其次是前端原有逻辑写的 erp_token
-    const token = localStorage.getItem(LSKEY) || localStorage.getItem('erp_token') || '';
+    const token = tokenOf();
     let out;
     try {
       out = await window.XerpLocal.dispatch(method, path, body, token);
@@ -76,7 +86,10 @@
     // 登录成功：两个键都写上，保证前端后续的 LS.get('token') 也能拿到
     if (path === '/api/login' && out && out.token) {
       localStorage.setItem(LSKEY, out.token);
-      localStorage.setItem('erp_token', out.token);
+      localStorage.setItem('erp_token', JSON.stringify(out.token));
+      // 立刻落盘。sessions 是 markDirty 后 300ms 才合并写入，
+      // 用户登录完马上杀掉 App，这条会话就丢了，下次开 App 又要重新登录。
+      try { await window.__xerpDB.flush(); } catch (e) {}
     }
     return out;
   }
@@ -90,7 +103,7 @@
    */
   /** 把 "/api/webdav/xxx" 交给业务代码，但底层请求走原生 */
   async function davViaNative(method, path, body) {
-    const token = localStorage.getItem(LSKEY) || localStorage.getItem('erp_token') || '';
+    const token = tokenOf();
     // 让 server-local.js 里的 davReq 用原生通道
     if (window.XerpLocal && window.XerpLocal.setDavTransport) {
       window.XerpLocal.setDavTransport(nativeFetch);
@@ -165,14 +178,28 @@
 
   /** 单机模式下的「登录已过期」判断：本地 token 存在且能在 sessions 表里查到 */
   function localTokenValid() {
-    const t = localStorage.getItem(LSKEY) || localStorage.getItem('erp_token') || '';
+    const raw = localStorage.getItem(LSKEY) || localStorage.getItem('erp_token') || '';
+    // 登出时前端写的是 JSON 的 null（'null' 字符串），不能当成有效 token
+    if (!raw || raw === 'null') return false;
+    // 两个键的写入格式不一样：local_token 是原始串，erp_token 经过 JSON.stringify 带引号。
+    // 统一去掉首尾引号再比对，否则和 sessions.token 永远对不上。
+    const t = String(raw).replace(/^"|"$/g, '');
     if (!t) return false;
     try {
       const db = window.__xerpDB;
-      const s = (db.sqlTables.sessions || []).find(x => x.token === t);
-      if (!s) return false;
-      if (s.expires && s.expires < Date.now()) return false;
-      return true;
+      if (!db) return false;
+      const ss = db.sqlTables.sessions || [];
+      const s = ss.find(x => x.token === t || x.token === '"' + t + '"');
+      if (s) {
+        if (s.expires && s.expires < Date.now()) return false;
+        return true;
+      }
+      // 降级：真机上 IndexedDB 首帧读取有可见性问题，t_sessions 偶发读成空。
+      // 读到空时不能直接判定「未登录」，否则每次开 App 都要重登。
+      // 定成「本次启动读取失败」时放行，把真实校验交给后续 API 调用
+      // （token 无效的话 /api/* 会返回 401，前端照样会踢回登录页）。
+      if (db.failedStores && db.failedStores.has('sessions')) return true;
+      return false;
     } catch (e) { return false; }
   }
 
