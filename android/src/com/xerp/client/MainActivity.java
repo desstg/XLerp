@@ -93,6 +93,10 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        // 窗口底色先设深色：冷启动到 WebView 绘出第一帧之间有一小段空白，
+        // 主题里的 windowBackground 在部分 ROM 上不生效（Android 9 实测显示灰色），
+        // 这里显式再设一次，避免白闪/灰闪。
+        getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0xFF0F172A));
         prefs = getSharedPreferences("xerp", MODE_PRIVATE);
         server = prefs.getString("server", "");
         try {
@@ -102,8 +106,11 @@ public class MainActivity extends Activity {
         } catch (Exception ignored) { }
 
         root = new FrameLayout(this);
-        root.setBackgroundColor(Color.WHITE);
+        // 深色兜底：WebView 创建到 HTML 首帧之间有一小段空白，
+        // 用白色会白闪一下再跳深色启动页。和 index.html 里 .splash 的底色对齐。
+        root.setBackgroundColor(0xFF0F172A);
         web = new WebView(this);
+        web.setBackgroundColor(0xFF0F172A);
         root.addView(web, new FrameLayout.LayoutParams(-1, -1));
         setContentView(root);
         applyInsets();
