@@ -106,9 +106,11 @@ public class MainActivity extends Activity {
         } catch (Exception ignored) { }
 
         root = new FrameLayout(this);
-        // 深色兜底：WebView 创建到 HTML 首帧之间有一小段空白，
-        // 用白色会白闪一下再跳深色启动页。和 index.html 里 .splash 的底色对齐。
-        root.setBackgroundColor(0xFF0F172A);
+        // root 背景保持白色：applyInsets() 会给 root 加 padding-bottom 避开导航栏，
+        // 导航栏是透明的，那一块露出的就是 root 的底色 —— 必须和底部 Tab 栏同色（白），
+        // 否则实机上看就是底栏下面挂了一条深色带子。
+        // 冷启动的深色由两个地方负责：窗口背景（下面那行）和 WebView 自己的底色。
+        root.setBackgroundColor(Color.WHITE);
         web = new WebView(this);
         web.setBackgroundColor(0xFF0F172A);
         root.addView(web, new FrameLayout.LayoutParams(-1, -1));
@@ -293,13 +295,34 @@ public class MainActivity extends Activity {
             getWindow().setDecorFitsSystemWindows(false);
             WindowInsetsController c = getWindow().getInsetsController();
             if (c != null) {
-                // 顶部背景是青蓝渐变，状态栏图标用浅色
-                c.setSystemBarsAppearance(0, WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS);
+                // 状态栏背景是青蓝渐变 → 图标用浅色；
+                // 导航栏透明、底下露的是 root 的白色 → 图标用深色，否则白底白字看不见。
+                c.setSystemBarsAppearance(
+                        WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS,
+                        WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                                | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS);
             }
             getWindow().setNavigationBarColor(Color.TRANSPARENT);
+            // Android 10+ 会给透明导航栏自动加一层半透明遮罩（对比度强制），
+            // 表现就是底栏下面挂一条深色带子。关掉它，让导航栏真的透出 root 的白底。
+            if (Build.VERSION.SDK_INT >= 29) {
+                getWindow().setNavigationBarContrastEnforced(false);
+                getWindow().setStatusBarContrastEnforced(false);
+            }
         } else {
-            getWindow().getDecorView().setSystemUiVisibility(
-                    View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN);
+            // Android 9 及以下：导航栏不透明（不设 LAYOUT_HIDE_NAVIGATION），
+            // 默认是系统黑。显式设成白色并要深色图标，和底部 Tab 栏连成一片。
+            // LIGHT_NAVIGATION_BAR 要 API 26+，24/25 上设了会变白底白图标，干脆不设。
+            if (Build.VERSION.SDK_INT >= 26) {
+                getWindow().setNavigationBarColor(Color.WHITE);
+                getWindow().getDecorView().setSystemUiVisibility(
+                        View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                                | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                                | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+            } else {
+                getWindow().getDecorView().setSystemUiVisibility(
+                        View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN);
+            }
         }
         // 顶部不再加 padding，让 WebView 占到状态栏下面；网页用 CSS 自己留安全区
         root.setOnApplyWindowInsetsListener((v, in) -> {
