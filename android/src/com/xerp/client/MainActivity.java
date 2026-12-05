@@ -147,6 +147,8 @@ public class MainActivity extends Activity {
     /** 切到单机模式并立刻打开 */
     private void switchToLocal() {
         setLocalMode(true);
+        // 主动选了单机，连不上服务器时那条退路文案就用「先用单机版」
+        prefs.edit().putBoolean("cameFromLocal", false).apply();
         // 两套账的账号体系完全独立（服务器账号在群晖、单机账号在手机 IndexedDB），
         // 切换时必须把服务器那边的登录态清掉，否则会拿旧 token 直接进单机界面，
         // 用户以为「不用重新登录」，实际是状态串了。
@@ -187,6 +189,8 @@ public class MainActivity extends Activity {
     /** 切回服务器模式 */
     private void switchToServer() {
         setLocalMode(false);
+        // 从单机切过去，万一连不上，错误页要能「返回单机版」
+        prefs.edit().putBoolean("cameFromLocal", true).apply();
         // 同理：切服务器时把单机的登录态清掉，避免两边 token 串用
         clearLoginForSwitch("local_token");
         // 之前连过就直连，不用每次都让人重填地址；实在没有才弹输入框
@@ -211,6 +215,9 @@ public class MainActivity extends Activity {
 
     private void openServer(int seq) {
         pageDone = false;
+        // 连上了，说明用户已经稳定在服务器模式。
+        // 之后哪天再断网，错误页显示的是「先用单机版」而不是「返回单机版」。
+        prefs.edit().putBoolean("cameFromLocal", false).apply();
         web.loadUrl(server + "/");
         ui.postDelayed(() -> {
             if (seq != connSeq || pageDone) return;
@@ -545,13 +552,26 @@ public class MainActivity extends Activity {
 
     private void showError(String why) {
         hideConnecting();
+        // 连不上时给一条「切回单机版」的退路，免得卡死在这个页面（关掉 App 重开还是它）。
+        // 刻意做得很低调：只是个灰色小字链接，不抢「重试」的注意力 ——
+        // 这是应急出口，不是主操作，做太显眼容易被误点。
+        // 文案分两种：
+        //   - 本来就是服务器模式（cameFromLocal=false）→「改用单机版」
+        //   - 从单机切过来想连服务器（cameFromLocal=true）→「返回单机版」
+        boolean cameFromLocal = prefs.getBoolean("cameFromLocal", false);
+        String localLabel = cameFromLocal ? "返回单机版" : "改用单机版（数据存本机）";
         String html = "<!doctype html><html><head><meta name='viewport' content='width=device-width,initial-scale=1'><meta charset='utf-8'>"
                 + "<style>body{font-family:sans-serif;padding:48px 24px;text-align:center;color:#1f2937}h2{margin:12px 0}p{color:#6b7280;line-height:1.6}"
                 + "button{display:block;width:100%;max-width:320px;margin:12px auto;height:46px;border:0;border-radius:10px;font-size:16px}"
-                + ".a{background:#4f46e5;color:#fff}.b{background:#eef2ff;color:#4f46e5}</style></head><body>"
+                + ".a{background:#4f46e5;color:#fff}.b{background:#eef2ff;color:#4f46e5}"
+                + ".c{background:none;color:#9ca3af;font-size:14px;height:auto;padding:10px 0;margin-top:26px;text-decoration:underline}"
+                + "</style></head><body>"
                 + "<div style='font-size:48px'>📡</div><h2>连不上 XLerp 服务器</h2><p>" + escape(server) + "<br>" + escape(why) + "</p>"
                 + "<p>请确认手机连着店里 / 公司的 Wi-Fi，服务器已开机。</p>"
-                + "<button class='a' onclick='XerpApp.retry()'>重试</button><button class='b' onclick='XerpApp.changeServer()'>更换服务器</button></body></html>";
+                + "<button class='a' onclick='XerpApp.retry()'>重试</button>"
+                + "<button class='b' onclick='XerpApp.changeServer()'>更换服务器</button>"
+                + "<button class='c' onclick='XerpApp.useLocalMode()'>" + localLabel + "</button>"
+                + "</body></html>";
         web.loadDataWithBaseURL(null, html, "text/html", "utf-8", null);
     }
 
