@@ -75,25 +75,36 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          # Windows runner 的 powershell.exe 是 5.1，默认按 ANSI 读脚本，
+          # run 块里的中文会变乱码（日志里表现为 "Release æ ‡é¢˜"），
+          # 导致 '## 本版更新' 这种中文模式串永远匹配不到。先把编码钉死。
+          chcp 65001 | Out-Null
+          $OutputEncoding = [Console]::OutputEncoding = [Text.Encoding]::UTF8
           $apk = Get-ChildItem dist\xlerp-*-android.apk | Select-Object -First 1
           if (-not $apk) { throw 'Android APK not found' }
           # Release 不存在就先建，然后上传。
           # 不用「先试后建」：gh 版本差异下失败退出码不可靠，直接预检更稳。
           gh release view "$env:TAG" | Out-Null
           if ($LASTEXITCODE -ne 0) {
-            # 标题格式统一为「v2.22.5 · 一句话摘要」，摘要取自 RELEASE.md
-            # 「## 本版更新」下面第一个加粗行，取不到就只用版本号。
+            # 标题格式统一为「v2.22.6 · 一句话摘要」
+            # 摘要只从 RELEASE.md 顶部的纯 ASCII 元数据读：
+            #   <!-- release-title: 一句话摘要 -->
+            # 不去匹配中文字面量 —— powershell.exe 5.1 会把 run 块里的中文按
+            # ANSI 解析成乱码，'## 本版更新' 这种模式串永远匹配不到（2026-12-05 踩过）。
+            # 没有元数据就只用版本号。
             $title = $env:TAG
             if (Test-Path RELEASE.md) {
-              $rm = Get-Content RELEASE.md -Encoding UTF8
-              $start = ($rm | Select-String -Pattern '^## 本版更新' | Select-Object -First 1).LineNumber
-              if ($start) {
-                $sum = ($rm[$start..([Math]::Min($rm.Count - 1, $start + 6))] |
-                        Where-Object { $_ -match '^\*\*(.+?)\*\*' } | Select-Object -First 1)
-                if ($sum -and $sum -match '^\*\*(.+?)\*\*') { $title = "$env:TAG · $($Matches[1])" }
+              $meta = (Get-Content RELEASE.md -Encoding UTF8 |
+                       Select-String -Pattern '^<!--\s*release-title:\s*(.+?)\s*-->\s*$' |
+                       Select-Object -First 1)
+              # 间隔符用字符码构造，不写字面量 —— powershell.exe 5.1 会把脚本里的
+              # 非 ASCII 字符按 ANSI 解析，「·」会变成「路」。
+              if ($meta) {
+                $sep = [string][char]0x00B7
+                $title = "$env:TAG $sep $($meta.Matches[0].Groups[1].Value)"
               }
             }
-            Write-Host "Release 标题: $title"
+            Write-Host "Release title: $title"
             gh release create "$env:TAG" --title "$title" --notes "见 RELEASE.md" --latest
             if ($LASTEXITCODE -ne 0) { throw "创建 Release $env:TAG 失败" }
           }

@@ -63,24 +63,29 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          # powershell.exe 5.1 默认按 ANSI 读 run 块，中文会乱码，先钉死编码
+          chcp 65001 | Out-Null
+          $OutputEncoding = [Console]::OutputEncoding = [Text.Encoding]::UTF8
           $exe = Get-ChildItem dist\xlerp-*-windows-x64-setup.exe | Select-Object -First 1
           if (-not $exe) { throw '未找到生成的 Windows 安装包' }
           # Release 不存在就先建，然后上传（和 android.yml 保持一致）。
           gh release view "$env:TAG" | Out-Null
           if ($LASTEXITCODE -ne 0) {
-            # 标题格式统一为「v2.22.5 · 一句话摘要」，摘要取自 RELEASE.md
-            # 「## 本版更新」下面第一个加粗行，取不到就只用版本号。
+            # 标题格式统一为「v2.22.6 · 一句话摘要」。
+            # 摘要只从 RELEASE.md 顶部的纯 ASCII 元数据读：
+            #   <!-- release-title: 一句话摘要 -->
+            # 不匹配中文字面量（5.1 按 ANSI 解析会变乱码，永远匹配不到）。
             $title = $env:TAG
             if (Test-Path RELEASE.md) {
-              $rm = Get-Content RELEASE.md -Encoding UTF8
-              $start = ($rm | Select-String -Pattern '^## 本版更新' | Select-Object -First 1).LineNumber
-              if ($start) {
-                $sum = ($rm[$start..([Math]::Min($rm.Count - 1, $start + 6))] |
-                        Where-Object { $_ -match '^\*\*(.+?)\*\*' } | Select-Object -First 1)
-                if ($sum -and $sum -match '^\*\*(.+?)\*\*') { $title = "$env:TAG · $($Matches[1])" }
+              $meta = (Get-Content RELEASE.md -Encoding UTF8 |
+                       Select-String -Pattern '^<!--\s*release-title:\s*(.+?)\s*-->\s*$' |
+                       Select-Object -First 1)
+              if ($meta) {
+                $sep = [string][char]0x00B7   # 「·」，不写字面量避免编码问题
+                $title = "$env:TAG $sep $($meta.Matches[0].Groups[1].Value)"
               }
             }
-            Write-Host "Release 标题: $title"
+            Write-Host "Release title: $title"
             gh release create "$env:TAG" --title "$title" --notes "见 RELEASE.md" --latest
             if ($LASTEXITCODE -ne 0) { throw "创建 Release $env:TAG 失败" }
           }
