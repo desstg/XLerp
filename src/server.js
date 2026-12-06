@@ -20,7 +20,7 @@ const tls = require('tls');
 const zlib = require('zlib');
 const { DatabaseSync } = require('node:sqlite');
 
-const VERSION = '2.22.8';
+const VERSION = '2.22.9';
 const argv = process.argv.slice(2);
 const arg = (name, def) => { const i = argv.indexOf('--' + name); return i >= 0 && argv[i + 1] ? argv[i + 1] : def; };
 
@@ -4712,6 +4712,13 @@ route('GET', '/api/backup', ctx => { audit(ctx, '导出备份'); return backup()
 route('GET', '/api/webdav/ping', () => ({ ok: true, running: davRunning > 0, pending: !!davLiveTimer, lastAt: davLastDoneAt, error: davLastErr }), { admin: true });
 route('GET', '/api/webdav/status', async ctx => {
   const c = davCfg();
+  // light=1：只返回配置，不去连网盘列目录。
+  // 手机端第一次打开 WebDAV 页时用它。列目录要走一次完整的 PROPFIND 往返，
+  // 网盘慢或在外面用流量时要好几秒，页面「点开卡住等一下才动」就是在等这一下。
+  // 前端拿到配置先秒开渲染，文件列表再用完整请求异步补进来。
+  if (ctx.query.get('light') === '1') {
+    return { ...c, pass: c.pass ? '******' : '', hasPass: !!c.pass, files: null, error: '' };
+  }
   let files = [], error = '';
   if (c.url) { try { files = await davList(c); } catch (e) { error = e.message; } }
   return { ...c, pass: c.pass ? '******' : '', hasPass: !!c.pass, files, error };

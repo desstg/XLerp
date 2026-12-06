@@ -204,10 +204,35 @@
   }
 
   /* ---------- 首次进入单机模式的初始化 ---------- */
+  /**
+   * 单机版的定时备份心跳。
+   *
+   * 服务器版由 server.js 尾部的 setInterval(davAutoTick, 60e3) 驱动；
+   * 单机版的构建把那一段启动代码切掉了，davAutoTick 定义了却没人调，
+   * 于是「定时备份」在单机版上从来不触发 —— 用户设了时间，到点不开 App 不补，
+   * 开了 App 也不跑（2026-12-06 反馈）。
+   *
+   * 这里按和服务器版一样的节奏补上：
+   *   - 启动 30 秒后先跑一次（补上关机期间错过的时点）
+   *   - 之后每分钟一次（davAutoTick 内部用 lastCheck 去重，不会重复备份）
+   *
+   * 只在单机模式启动，且整个过程幂等（重复调用不会起多个定时器）。
+   */
+  let autoTickTimer = null, autoTickFirst = null;
+  function startAutoTimers() {
+    if (autoTickTimer || autoTickFirst) return;
+    const tick = () => {
+      try { window.XerpLocal.autoTick && window.XerpLocal.autoTick(); } catch (e) {}
+    };
+    autoTickFirst = setTimeout(tick, 30e3);
+    autoTickTimer = setInterval(tick, 60e3);
+  }
+
   async function bootLocal() {
     if (!window.XerpLocal) throw new Error('单机模块未加载');
     await window.XerpLocal.ready();
     const inited = window.XerpLocal.isInitialized();
+    startAutoTimers();          // 库已经打开，可以开始跑定时备份了
     return { initialized: inited };
   }
 

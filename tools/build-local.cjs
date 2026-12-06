@@ -272,8 +272,11 @@ async function xerpDispatch(method, url, body, token) {
   const qi = u.indexOf('?');
   const pathPart = qi >= 0 ? u.slice(0, qi) : u;
   const search = qi >= 0 ? u.slice(qi) : '';
-  const query = {};
-  if (search) for (const [k, v] of new URLSearchParams(search)) query[k] = v;
+  // 必须和服务器版一致，用 URLSearchParams（server.js 里是 url.searchParams）。
+  // 原来这里是个普通对象 {k:v}，路由里写 ctx.query.get('xxx') 会报
+  // 「ctx.query.get is not a function」，参数根本取不到（2026-12-06 踩过，
+  // /api/audit 的 limit、/api/webdav/status 的 light 都受影响）。
+  const query = new URLSearchParams(search);
 
   // 找匹配的路由
   let hit = null, params = {};
@@ -316,6 +319,13 @@ window.XerpLocal = {
   // 替换 WebDAV 的底层传输：单机模式下 fetch 发不了 PROPFIND（CORS/预检），
   // 由 boot.js 注入安卓原生的实现；服务器模式不调用它，走原生 fetch。
   setDavTransport: fn => { __davTransport = fn || null; },
+  // 定时备份的「心跳」。
+  // 服务器版靠 server.js 尾部的 setInterval(davAutoTick, 60e3) 驱动，
+  // 单机版的构建把那段启动代码切掉了 —— davAutoTick 定义了却没人调，
+  // 结果是单机版定时备份从来不跑（不是「不补跑」，是根本不动，2026-12-06 用户反馈）。
+  // 这里把函数导出来，交给 boot.js 在库打开之后按同样的节奏启动。
+  autoTick: () => davAutoTick().catch(() => {}),
+  davCfgNow: () => davCfg(),
 };
 })();   // IIFE 结束
 `);

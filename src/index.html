@@ -14150,6 +14150,28 @@ function pageReports() {
 /* ================= 页面：WebDAV 备份 / 还原 ================= */
 let DAV = null;
 const davSize = n => n >= 1024 ** 2 ? (n / 1024 ** 2).toFixed(1) + ' MB' : n >= 1024 ? Math.ceil(n / 1024) + ' KB' : (n || 0) + ' B';
+
+/**
+ * 执行耗时操作期间给按钮可见反馈：禁用 + 换文字。
+ *
+ * 备份要往网盘传几十 MB、还原要下载再应用，光转个圈没人知道到底点到了没有；
+ * 连点几次还会并发跑好几份。禁用按钮是最直接的做法。
+ *
+ * 结束时只在按钮还挂在页面上时才还原 —— draw() 会重建整个 #view，
+ * 旧按钮已经脱离 DOM，这时候再改它没意义（新画出来的本来就是正常状态）。
+ */
+async function davBusy(act, busyText, fn) {
+  const b = document.querySelector(`[data-act="${act}"]`);
+  const idle = b ? b.textContent : '';
+  if (b) { b.disabled = true; b.textContent = busyText; }
+  try {
+    return await fn();
+  } catch (e) {
+    toast(e && e.message ? e.message : '操作失败', 'error');
+  } finally {
+    if (b && b.isConnected) { b.disabled = false; b.textContent = idle; }
+  }
+}
 function pageCloud() {
   if (IS_MOBILE) {
     // 来处已经由 go('cloud') 记在 ui.davFrom 里了（那时 hash 还没改），这里只兜底
@@ -14236,7 +14258,10 @@ function davMobile() {
     const D = R.status;
     if (R.loading && !D) { $('#view').innerHTML = shell('<div class="dav-empty">加载中…</div>'); return; }
     if (R.err && !D) { $('#view').innerHTML = shell(`<div class="dav-err">${esc(R.err)}</div>`); return; }
-    const files = D.files || [];
+    // 文件列表是单独一趟请求补回来的：没读到之前 files 是 null，
+    // 不能当成「0 个」显示 —— 用户会以为云端备份都没了。
+    const filesLoaded = Array.isArray(D.files);
+    const files = filesLoaded ? D.files : [];
     const on = v => v ? ' on' : '';
     const row = (icon, label, value, act, id, sub) => `<div class="dav-row"${act ? ` data-act="${act}"${id != null ? ` data-id="${esc(id)}"` : ''}` : ''}>
       <span class="ri">${ic(icon)}</span>
@@ -14269,7 +14294,7 @@ function davMobile() {
         <div class="h1">${D.last ? '备份正常' : '还没有备份过'}</div>
         <div class="h2">${D.last ? '上次 ' + esc(fmtTime(D.last)) + (curMode === 'live' && D.liveCount ? ' · 今天已备份 ' + (+D.liveCount) + ' 次' : '') : '配好网盘地址后点下方「立即备份」'}</div>
         <div class="hstat">
-          <span><b>${files.length}</b><em>云端文件</em></span>
+          <span><b>${filesLoaded ? files.length : '—'}</b><em>云端文件</em></span>
           <span><b>${+D.keep || 7}</b><em>保留天数</em></span>
           <span><b>${modeText}</b><em>备份方式</em></span>
         </div>
@@ -14306,24 +14331,52 @@ function davMobile() {
       ${curMode === 'live' && D.liveError ? `<div class="dav-warn">实时备份出错：${esc(D.liveError)}${D.liveErrorAt ? ' · ' + esc(fmtTime(D.liveErrorAt)) : ''}</div>` : ''}
       <div class="dav-grp">备份文件</div>
       <div class="dav-card">
-        ${row('download', '云端备份文件', files.length + ' 个', 'davFilesM')}
+        ${row('download', '云端备份文件', filesLoaded ? files.length + ' 个' : (R.filesErr ? '读取失败' : '读取中…'), 'davFilesM')}
         ${row('download', '下载到本机', '存一份到手机或 U 盘', 'davLocalM')}
       </div>
       <div class="dav-note">按天保留：只留最近 N 天，更早的自动删除；最新全量及其后的增量永远保留。还原会覆盖当前数据，执行前会自动在本地 backups 目录留一份现状。</div>`);
     bindDavSw();
   };
+  // 文件列表单独一趟：读不到不影响页面主体，也不该拖慢首屏
+  let filesReq = null;
+  const reloadFiles = () => {
+    if (filesReq) return filesReq;
+    filesReq = (async () => {
+      try {
+        const full = await api('GET', '/api/webdav/status');
+        // 只合并文件列表和错误，不覆盖用户正在编辑的配置字段
+        if (R.status) { R.status.files = full.files || []; R.status.error = full.error; R.filesErr = ''; }
+        else R.status = full;
+      } catch (e) {
+        R.filesErr = e.message;
+        if (R.status) R.status.files = [];
+      }
+      filesReq = null;
+      draw();
+      const onFiles = !!document.querySelector('.zhj-dav .dav-seg');
+      if (onFiles && A.davFilesM) { try { A.davFilesM(); } catch (e) {} }
+    })();
+    return filesReq;
+  };
   const reload = async () => {
     R.loading = true;
-    try { R.status = await api('GET', '/api/webdav/status'); R.err = ''; }
-    catch (e) { R.err = e.message; }
+    try {
+      // light=1：只要配置，不连网盘。原来直接拿完整 status 会等一次完整的
+      // PROPFIND 往返（网盘慢时好几秒），表现就是「点开 WebDAV 页卡住不动」。
+      const light = await api('GET', '/api/webdav/status?light=1');
+      // 重新拉一次配置时，文件列表作废，等 reloadFiles 补
+      R.status = { ...light, files: null };
+      R.err = ''; R.filesErr = '';
+    } catch (e) { R.err = e.message; }
     R.loading = false;
     // 刷新时如果人正停在「云端备份文件」页，刷完要留在那一页，
     // 否则会突然跳回 WebDAV 主页面（看起来像点了返回）
     const onFiles = !!document.querySelector('.zhj-dav .dav-seg');
     draw();
     if (onFiles && A.davFilesM) { try { A.davFilesM(); } catch (e) {} }
+    if (R.status && R.status.url) reloadFiles();   // 配好了才有必要去列目录
   };
-  window.__davMobile = { draw, reload, get D() { return R.status; } };
+  window.__davMobile = { draw, reload, reloadFiles, get D() { return R.status; } };
   draw();
   if (!R.status) reload();
 }
@@ -14441,22 +14494,21 @@ function parseDavTimes(str) {
   return out.slice(0, 6);
 }
 async function davTest() {
-  try {
+  await davBusy('davTest', '测试中…', async () => {
     const r = await api('POST', '/api/webdav/test', davForm());
     toast(`连接成功，目录里已有 ${r.count} 个备份文件`, 'success');
     if (DAV && DAV.url) await davLoad();
-  } catch (e) { toast(e.message, 'error'); }
+  });
 }
 async function davBackup(full) {
   // 填了表单但没保存时，先静默保存，避免用旧地址备份
   if (!(await davSave(true))) return;
-  toast(full ? '正在上传全量备份…' : '正在上传备份…');
-  try {
+  await davBusy(full ? 'davFull' : 'davBackup', full ? '备份中…' : '上传中…', async () => {
     const r = await api('POST', '/api/webdav/backup', full ? { full: true } : {});
     if (r.kind === 'none') toast(r.message || '数据没有变化，已跳过', 'info');
     else toast(`${r.kind === 'full' ? '全量' : '增量'}备份完成：${r.name}（${davSize(r.size)}${r.changed ? '，' + r.changed + ' 条变化' : ''}）`, 'success');
     await davLoad();
-  } catch (e) { toast(e.message, 'error'); }
+  });
 }
 function updateHint(r) {
   if (r.kind === 'fpk') return `安装包已保存到 NAS：<code>${esc(r.path)}</code><br>打开飞牛「应用中心 → 手动安装」：能浏览到 NAS 文件就选「从 NAS 添加」；看不到就点「浏览器下载」保存到电脑后上传。应用中心会保留数据；安装前请确认已备份。`;
@@ -17820,11 +17872,10 @@ const A = {
   davTestM: async () => {
     const M = window.__davMobile, D = M && M.D;
     if (!D) return;
-    toast('正在测试连接…', 'info');
-    try {
+    await davBusy('davTestM', '测试中…', async () => {
       const r = await api('POST', '/api/webdav/test', { url: D.url || '', user: D.user || '', dir: D.dir || 'xlerp-backup' });
       toast(r.ok === false ? (r.error || '连接失败') : '连接正常', r.ok === false ? 'error' : 'success');
-    } catch (e) { toast(e.message, 'error'); }
+    });
   },
   /* ---------- 定时时间点（增 / 改 / 删，最多 6 个，24 小时制） ---------- */
   davTimeEdit: idx => {
@@ -17912,8 +17963,9 @@ const A = {
   davBackupM: async () => {
     const M = window.__davMobile, D = M && M.D;
     if (!D) return;
-    if (!D.url) return A.davEdit('url');    toast('正在备份…', 'info');
-    try {
+    // 没填地址先去填，不要继续往下走（原来这里 return 后面还跟着一句 toast，永远执行不到）
+    if (!D.url) { toast('先填服务器地址和账号密码', 'info'); return A.davEdit('url'); }
+    await davBusy('davBackupM', '备份中…', async () => {
       const r = await api('POST', '/api/webdav/backup', { full: true });
       // 手动点击永远是全量；三种结果都说清楚，否则「没变化被跳过」会被误认为「备份失败/没反应」
       if (!r || r.kind === 'none') {
@@ -17922,7 +17974,7 @@ const A = {
         toast(`${r.kind === 'full' ? '全量' : '增量'}备份完成：${r.name}（${davSize(r.size)}${r.changed ? '，' + r.changed + ' 条变化' : ''}）`, 'success');
       }
       if (M) await M.reload();
-    } catch (e) { toast(e.message, 'error'); }
+    });
   },
   davSave: () => davSave(),
   davTest: () => davTest(),
@@ -17952,13 +18004,24 @@ const A = {
     </div><div class="m-foot"><button class="btn" data-act="closeModal">取消</button><button class="btn" id="davRestoreOk" style="background:#c0392b;border-color:#c0392b;color:#fff">确认覆盖并还原</button></div>`, 'sm');
     const ok = $('#davRestoreOk');
     if (ok) ok.onclick = async () => {
-      ok.disabled = true; ok.textContent = '正在还原…';
+      // 还原要「下载备份 → 应用增量 → 重建索引」，手机上十几秒很正常。
+      // 按钮必须立刻变成不可点 + 换文字，否则用户会以为没反应、连点好几次。
+      ok.disabled = true;
+      ok.style.opacity = '.65';
+      ok.textContent = '正在还原，请稍候…';
+      toast('正在下载备份并覆盖当前数据，请不要关闭 App…', 'info');
       try {
         const r = await api('POST', '/api/webdav/restore', { name: id });
+        ok.textContent = '还原完成';
         toast(`还原完成（全量 ${r.full}，应用 ${r.applied} 份增量），请用备份里的管理员账号重新登录`, 'info');
         LS.set('token', null); ME = null;
         setTimeout(() => location.reload(), 1800);
-      } catch (e) { toast(e.message, 'error'); ok.disabled = false; ok.textContent = '确认覆盖并还原'; }
+      } catch (e) {
+        toast(e.message, 'error');
+        ok.disabled = false;
+        ok.style.opacity = '';
+        ok.textContent = '确认覆盖并还原';
+      }
     };
   },
   davDelete: id => confirmBox('删除网盘上的这份备份？删除后不能再还原。', async () => {
