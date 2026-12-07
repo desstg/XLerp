@@ -105,7 +105,16 @@ jobs:
               [ -n "$SUM" ] && TITLE="$TAG · $SUM"
             fi
             echo "Release 标题: $TITLE"
-            gh release create "$TAG" --title "$TITLE" --notes "见 RELEASE.md" --latest
+            # Release 正文：从 RELEASE.md 抽出本版更新段（锚点只用版本号）
+            VER="${TAG#v}"
+            BODYFILE="$(mktemp)"
+            awk -v ver="$VER" '
+              $0 ~ "^## " && index($0, ver) { f=1; print; next }
+              f && /^## / { exit }
+              f { print }
+            ' RELEASE.md > "$BODYFILE"
+            [ -s "$BODYFILE" ] || printf 'See RELEASE.md\n' > "$BODYFILE"
+            gh release create "$TAG" --title "$TITLE" --notes-file "$BODYFILE" --latest
           fi
           for f in dist/mac-out/XLerp-*-macOS-*.dmg dist/mac-out/XLerp-*-macOS-*.dmg.sha256; do
             [ -f "$f" ] || continue

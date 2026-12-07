@@ -105,7 +105,22 @@ jobs:
               }
             }
             Write-Host "Release title: $title"
-            gh release create "$env:TAG" --title "$title" --notes "见 RELEASE.md" --latest
+            # Release 正文：从 RELEASE.md 抽出本版更新段，写成 UTF-8 文件再传给 gh。
+            # 原来写的是 --notes "见 RELEASE.md"，中文经 powershell.exe 5.1 的 ANSI 解析
+            # 之后变成「è§ RELEASE.md」这种乱码（2026-12-07 实测）。
+            # 锚点只用版本号（纯 ASCII），脚本里不出现中文。
+            $ver = $env:TAG -replace '^v', ''
+            $bodyFile = Join-Path $env:RUNNER_TEMP 'release-body.md'
+            $bodyText = ''
+            if (Test-Path RELEASE.md) {
+              $md = Get-Content RELEASE.md -Raw -Encoding UTF8
+              $pat = '(?ms)^##[^\r\n]*' + [regex]::Escape($ver) + '[^\r\n]*\r?\n.*?(?=^##\s)'
+              $m = [regex]::Match($md, $pat)
+              if ($m.Success) { $bodyText = $m.Value.Trim() }
+            }
+            if (-not $bodyText) { $bodyText = 'See RELEASE.md' }
+            [IO.File]::WriteAllText($bodyFile, $bodyText, (New-Object Text.UTF8Encoding($false)))
+            gh release create "$env:TAG" --title "$title" --notes-file $bodyFile --latest
             if ($LASTEXITCODE -ne 0) { throw "创建 Release $env:TAG 失败" }
           }
           gh release upload "$env:TAG" $apk.FullName --clobber
