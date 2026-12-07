@@ -3460,7 +3460,13 @@ async function mutate(method, path, body, msg) {
   try {
     const r = await api(method, path, body);
     await reload(); closeModal();
-    if (msg) toast(typeof msg === 'function' ? msg(r) : msg);
+    if (msg) {
+      const m = typeof msg === 'function' ? msg(r) : msg;
+      // 允许返回 {text, type}：有些操作「成功了但有附带问题」，
+      // 需要按 error 样式提示（比如单据存了但自动入库失败）
+      if (m && typeof m === 'object') toast(m.text, m.type);
+      else toast(m);
+    }
     render();
     return r || true;
   } catch (e) {
@@ -4624,12 +4630,18 @@ function delEntity(type, id) {
   const rec = byId(db[type], id), cfg = ENT[type];
   confirmBox(`确定删除${cfg.title}「${esc(rec.name)}」吗？此操作不可撤销。`, () => mutate('DELETE', `/api/${type}/${id}`, undefined, '已删除'));
 }
-function costAdjust(id) {
+function costAdjust(id, backTo) {
   const p = byId(db.products, id); if (!p) return;
   formModal({title:'修正商品成本 · ' + p.name, okText:'确认修正', fields:[
     {n:'cost', l:'新成本价（元）', type:'number', req:1},
     {n:'reason', l:'修正原因', req:1, span:1}
-  ], data:{cost:p.cost || 0}, onSubmit:v => mutate('PUT', `/api/products/${id}/cost`, v, '商品成本已修正')});
+  ], data:{cost:p.cost || 0}, onSubmit: async v => {
+    const r = await mutate('PUT', `/api/products/${id}/cost`, v, '商品成本已修正');
+    // 手机端是从货品详情页点成本价进来的，修正完要回详情页看到新数字，
+    // 直接甩回列表会让人以为没生效。等 mutate 里的 render 跑完再开。
+    if (r && backTo === 'prodView') setTimeout(() => { try { zhjProdView(id); } catch (e) {} }, 60);
+    return r;
+  }});
   $('#mform').insertAdjacentHTML('afterbegin', `<div class="span2 tip-line" style="background:var(--orange-soft);margin-bottom:12px">当前成本 ${money(p.cost || 0)}，库存 ${num(p.stock)} ${esc(p.unit)}。修正后库存金额会按新成本重算，不会修改库存数量；历史销售成本不会回写。</div>`);
 }
 // 商品行「更多」菜单里的操作
@@ -7580,7 +7592,10 @@ function pageOrders(base) {
   };
   KPI_REFRESH[kind] = () => { const el = document.getElementById('ordKpi'); if (el) el.outerHTML = buildKpi(); };
   // ===== 手机端：智慧记「明细」页（左侧 5 个彩色 tab 全部在本页内切换，不跳页面）=====
-  if (IS_MOBILE && !ret) {
+  // 退货单也走这里：zhjDetailPage 的 ZHJ_SIDES 里本来就有「退货单」子 tab，
+  // 之前这里写的是 `IS_MOBILE && !ret`，把退货单挡在手机布局外面，
+  // 导致退货单用桌面表格渲染 —— 没有状态小圆点，风格和其他单据也不一致。
+  if (IS_MOBILE) {
     // 从导航（首页/我的）点「销售」「进货」进来时，把明细页的侧栏切到对应项。
     // 只在「带过来源意图」时切一次，切完就清掉——否则用户点左侧 tab 后 render() 会再把它强制改回去，看着像点了没反应。
     if (ui.__sideIntent && (ui.__sideIntent === 'sales' || ui.__sideIntent === 'purchase')) {
@@ -8261,17 +8276,37 @@ function orderDotSteps(kind, o) {
     return steps;
   }
   if (kind === 'purchase') {
+    // 这张采购单生成的入库单（分次入库可能有多张；作废的不算）
+    const docs = (db.stockDocs || []).filter(d => d.srcOrderId === o.id && d.dir === 'in' && d.status !== '已作废');
+    const hasDoc = docs.length > 0;                    // 入库单已生成
+    const posted = docs.some(d => d.status === '正常'); // 入库单已审核、库存已加
     // 1 审核订单：没开审核 = 建单即通过，直接亮
     steps.push({ on: purchaseAutoApprove || s === '已审核' || s === '已入库' });
-    // 2 入库：没开「采购单自动入库」时，要手动点「入库」才亮
-    steps.push({ on: s === '已入库' });
-    // 3 审核入库单：没开审核 = 入库即生效，跟着第 2 步走
-    steps.push({ on: s === '已入库' });
+    // 2 入库：只要入库单生成了就亮 —— 哪怕还在等审核，这一步也确实做了。
+    //   原来写死成 s === '已入库'，导致「开了自动入库但入库单需审核」时这个点也不亮，
+    //   用户以为自动入库没生效（2026-12-07 反馈）。
+    steps.push({ on: hasDoc || s === '已入库' });
+    // 3 审核入库单：入库单真的生效了才亮。这一个点由「入库单自动审核」开关控制，
+    //   不能被「采购单自动入库」带过去，否则开关就白设了。
+    steps.push({ on: posted || s === '已入库' });
   } else if (kind === 'sales') {
-    steps.push({ on: s === '已发货' || s === '已完成' });
-    // 审核出库单：没开审核 = 发货即生效
-    steps.push({ on: s === '已发货' || s === '已完成' });
+    const docs = (db.stockDocs || []).filter(d => d.srcOrderId === o.id && d.dir === 'out' && d.status !== '已作废');
+    const hasDoc = docs.length > 0;
+    const posted = docs.some(d => d.status === '正常');
+    // 1 发货：出库单生成了就亮
+    steps.push({ on: hasDoc || s === '已发货' || s === '已完成' });
+    // 2 审核出库单：由「出库单自动审核」开关控制
+    steps.push({ on: posted || s === '已完成' });
+    // 3 完成
     steps.push({ on: s === '已完成' });
+  } else if (kind === 'salesReturn' || kind === 'purchaseReturn') {
+    // 退货单：提交（待入库 / 待出库）→ 审核通过（已入库 / 已出库）。
+    // 这两个单据没有「自动审核」开关，永远要手动点审核，所以圆点只反映真实状态。
+    const done = s === '已入库' || s === '已出库';
+    // 1 提交：单据建出来了就亮
+    steps.push({ on: done || s === '待入库' || s === '待出库' });
+    // 2 审核通过（最后一个点，绿色）
+    steps.push({ on: done });
   }
   return steps;
 }
@@ -8529,7 +8564,7 @@ function orderModal(kind, id, srcId0) {
     document.documentElement.classList.add('zhj-ob-page');
     window.__zhjObReturn = () => { document.documentElement.classList.remove('zhj-ob-page'); render(); };
     $('#view').innerHTML = `<div class="zhj-ob-wrap">${IS_MOBILE
-      ? `<div class="m-head zhj-ob-head"><span class="nv-l" data-act="obClose"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></span><span class="nv-t">${o ? '编辑' + C.title : (kind.startsWith('sales') ? '开单' : kind.startsWith('purchase') ? '进货' : '记账')}</span><span class="nv-r"><span class="ico" id="obPrint">${ic('printer')}</span><span class="ico" data-act="obClose"><svg viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg></span></span></div>`
+      ? `<div class="m-head zhj-ob-head"><span class="nv-l" data-act="obClose"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></span><span class="nv-t">${o ? '编辑' + C.title : (kind === 'salesReturn' ? '销售退货' : kind === 'purchaseReturn' ? '进货退货' : kind === 'sales' ? '开单' : kind === 'purchase' ? '进货' : '记账')}</span><span class="nv-r"><span class="ico" id="obPrint">${ic('printer')}</span><span class="ico" data-act="obClose"><svg viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg></span></span></div>`
       : ''}</div>`;
     const wrap = document.querySelector('.zhj-ob-wrap');
     const bodyHtml = IS_MOBILE ? `<div class="m-body order-mobile">${IS_MOBILE ? `<div class="zhj-ob-tabs">
@@ -8559,8 +8594,8 @@ function orderModal(kind, id, srcId0) {
       <div class="tr" data-act="obDisc"><span>折后金额</span><b id="oAfterDisc">0.00</b></div>
       <div class="tr"><span>折扣率</span><b id="oDiscRate">100.00%</b></div>
       <div class="tr"><span>运费</span><b id="oFreight">0.00</b></div>
-      <div class="tr due"><span>本单${C.payWord === '付款' ? '应付' : '应收'}</span><b id="oDue">0.00</b></div>
-      <div class="tr pay"><span>本次${C.payWord === '付款' ? '实付' : '实收'}</span><b><input id="oPaid" type="number" inputmode="decimal" min="0" step="0.01" placeholder="0.00"></b></div>
+      <div class="tr due"><span>本单${C.payWord === '收款' ? '应收' : C.payWord === '付款' ? '应付' : '应退'}</span><b id="oDue">0.00</b></div>
+      <div class="tr pay"><span>本次${C.payWord === '收款' ? '实收' : C.payWord === '付款' ? '实付' : '实退'}</span><b><input id="oPaid" type="number" inputmode="decimal" min="0" step="0.01" placeholder="0.00"></b></div>
       <div class="tr acctrow" data-act="obPickAcct"><span>结算账户</span><b><span id="oAcctText">${esc((accts(true)[0] || {}).name || '现金')}</span><i class="ar"></i></b></div>
       <input type="hidden" id="oAcct" value="${esc((accts(true)[0] || {}).id || '')}">
     </div>
@@ -8919,7 +8954,13 @@ function orderModal(kind, id, srcId0) {
           return null;
         }
         try { await reload(); } catch (e2) { }
-        toast((o ? '已更新：' : '已创建：') + r.no);
+        // 自动入库失败时后端把原因挂在 autoInboundError 上（单据本身保存成功了），
+        // 这里必须说出来，否则用户只看到「已创建」，回头发现库存没加。
+        if (r && r.autoInboundError) {
+          toast((o ? '已更新：' : '已创建：') + r.no + '，但自动入库没成功：' + r.autoInboundError + '（可在单据里手动入库）', 'error');
+        } else {
+          toast((o ? '已更新：' : '已创建：') + r.no);
+        }
         return r;
       })()
         .then(async r => {
@@ -9310,7 +9351,13 @@ function orderModal(kind, id, srcId0) {
     if (disc() < 0 || disc() > sum(items, sub) + 0.001) return toast('优惠金额要在 0 到明细合计之间', 'error');
     const body = {partyId:party, date, remark, handler:$('#oHandler').value.trim(), ...(kind === 'sales' ? {address:$('#oAddress') ? $('#oAddress').value.trim() : ''} : {}), ...(C.src ? {srcId:draft.srcId} : {discount:disc()}), items:items.map(i => ({productId:i.productId, unit:i.unit, qty:+i.qty, price:+i.price || 0, lineDiscount:+i.lineDiscount || 0}))};
     const b = $('#oSave'); b.disabled = true;
-    mutate(o ? 'PUT' : 'POST', '/api/orders/' + kind + (o ? '/' + o.id : ''), body, r => (o ? '已更新：' : '已创建：') + r.no)
+    mutate(o ? 'PUT' : 'POST', '/api/orders/' + kind + (o ? '/' + o.id : ''), body, r => {
+      const base = (o ? '已更新：' : '已创建：') + r.no;
+      // 同桌面端：自动入库失败要明说，不能只报「已创建」让人以为库存加上了
+      return r.autoInboundError
+        ? { text: base + '，但自动入库没成功：' + r.autoInboundError + '（可在单据里手动入库）', type: 'error' }
+        : base;
+    })
       .finally(() => { b.disabled = false; });
   };
   renderItems();
@@ -9328,7 +9375,7 @@ function orderView(kind, id) {
     document.documentElement.classList.add('zhj-form-page');
     openModal(`<div class="zhj-nav" style="position:sticky;top:0;z-index:3">
       <span class="nv-l" data-act="${window.__payBack ? 'payBackTo' : 'closeModal'}"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></span>
-      <span class="nv-t">${kind === 'sales' ? '销售单' : kind.startsWith('purchase') ? '采购单' : C.title}详情</span>
+      <span class="nv-t">${kind === 'sales' ? '销售单' : kind === 'purchase' ? '采购单' : C.title}详情</span>
       <span class="nv-r">
         <span class="ico" data-act="zhjOrderPrint" data-id="${kind}|${o.id}">${ic('printer')}</span>
         <span class="ico" data-act="closeModal"><svg viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg></span>
@@ -9361,8 +9408,8 @@ function orderView(kind, id) {
         <div class="zrow"><label>折后金额</label><div class="zc"><span class="zv">${(+total).toFixed(2)}</span></div></div>
         <div class="zrow"><label>折扣率</label><div class="zc"><span class="zv">${rate.toFixed(2)}%</span></div></div>
         <div class="zrow"><label>运费</label><div class="zc"><span class="zv">0.00</span></div></div>
-        <div class="zrow"><label style="color:#9aa3ad">本单应${C.payWord === '付款' ? '付' : '收'}</label><div class="zc"><span class="zv">${(+total).toFixed(2)}</span></div></div>
-        <div class="zrow"><label>本次实${C.payWord === '付款' ? '付' : '收'}</label><div class="zc"><span class="zv">${(+paid).toFixed(2)}</span></div></div>
+        <div class="zrow"><label style="color:#9aa3ad">本单应${C.payWord === '收款' ? '收' : C.payWord === '付款' ? '付' : '退'}</label><div class="zc"><span class="zv">${(+total).toFixed(2)}</span></div></div>
+        <div class="zrow"><label>本次实${C.payWord === '收款' ? '收' : C.payWord === '付款' ? '付' : '退'}</label><div class="zc"><span class="zv">${(+paid).toFixed(2)}</span></div></div>
         <div class="zrow"><label>结算账户</label><div class="zc"><span class="zv" style="color:${pays.length ? '#333' : '#9aa3ad'}">${esc(pays.length ? acctName(pays[0]) : '')}</span></div></div>
         <div class="zrow"${pays.length ? ` data-act="zhjPayList" data-id="${kind}|${o.id}"` : ''}><label>${C.payWord}记录</label><div class="zc">${pays.length ? '<i class="ar" style="width:8px;height:8px;border-right:1.5px solid #c8cdd4;border-top:1.5px solid #c8cdd4;transform:rotate(45deg);margin-left:8px"></i>' : '<span class="zv" style="color:#9aa3ad">无</span>'}</div></div>
         ${(o[C.paidKey] || 0) > 0.005 && !pays.length ? `<div class="zrow"><label style="color:#fa3757">注意</label><div class="zc"><span class="zv" style="color:#fa3757;font-size:13px">单上记着已${C.payWord} ${money(o[C.paidKey])}，但没有对应流水</span></div></div>` : ''}
@@ -9385,8 +9432,10 @@ function orderView(kind, id) {
       ${kind === 'sales' && o.status === '已发货' ? `<button type="button" data-act="zhjOrderDone" data-id="${kind}|${o.id}" style="background:#fff;border:1px solid var(--zhj);color:var(--zhj)">完成</button>` : ''}
       ${kind === 'purchase' && o.status === '待审核' ? `<button type="button" data-act="zhjOrderAct" data-id="${kind}|${o.id}|approve" style="background:#fff;border:1px solid var(--zhj);color:var(--zhj)">审核</button>` : ''}
       ${kind === 'purchase' && o.status === '已审核' ? `<button type="button" data-act="zhjOrderAct" data-id="${kind}|${o.id}|inbound" style="background:#fff;border:1px solid var(--zhj);color:var(--zhj)">入库</button>` : ''}
+      ${(kind === 'salesReturn' || kind === 'purchaseReturn') && (o.status === '待入库' || o.status === '待出库')
+        ? `<button type="button" data-act="zhjOrderAct" data-id="${kind}|${o.id}|post" style="background:#fff;border:1px solid var(--zhj);color:var(--zhj)">${kind === 'salesReturn' ? '入库' : '出库'}</button>` : ''}
       <button type="button" data-act="zhjEditOrder2" data-id="${kind}|${o.id}" style="background:#fff;border:1px solid var(--zhj);color:var(--zhj)">编辑</button>
-      ${owe > 0.001 ? `<button type="button" data-act="zhjOrderAct" data-id="${kind}|${o.id}|pay" style="background:var(--zhj);border:1px solid var(--zhj);color:#fff">收${C.payWord === '付款' ? '付' : '尾'}款</button>` : `<button type="button" data-act="closeModal" style="background:var(--zhj);border:1px solid var(--zhj);color:#fff">关闭</button>`}` : `<button type="button" data-act="closeModal" style="background:var(--zhj);border:1px solid var(--zhj);color:#fff">关闭</button>`}
+      ${owe > 0.001 ? `<button type="button" data-act="zhjOrderAct" data-id="${kind}|${o.id}|pay" style="background:var(--zhj);border:1px solid var(--zhj);color:#fff">${C.payWord === '收款' ? '收尾款' : C.payWord === '付款' ? '付尾款' : '退款'}</button>` : `<button type="button" data-act="closeModal" style="background:var(--zhj);border:1px solid var(--zhj);color:#fff">关闭</button>`}` : `<button type="button" data-act="closeModal" style="background:var(--zhj);border:1px solid var(--zhj);color:#fff">关闭</button>`}
     </div>`, 'lg');
     return;
   }
@@ -11477,6 +11526,16 @@ function zhjProdView(id) {
   const p = byId(db.products, id); if (!p) return;
   const pr = seesPrice();
   const row = (l, v, cls) => `<div class="zrow${cls ? ' ' + cls : ''}"><label>${l}</label><div class="zc"><span class="zv">${v}</span></div></div>`;
+  // 成本价单独一行：有库存时编辑表单里是锁死的（成本由移动加权/先进先出自动算），
+  // 想改只能走「修正成本」——要填原因、记审计、不动库存数量。
+  // 桌面端藏在商品行「更多」菜单里，手机上没有入口，这里直接让这一行可点。
+  const canAdjustCost = pr && isAdmin();
+  const costRow = () => `<div class="zrow"${canAdjustCost ? ' id="pvCost" style="cursor:pointer"' : ''}>
+      <label>成本价</label>
+      <div class="zc">
+        <span class="zv">${ymoney(p.cost || 0)}</span>
+        ${canAdjustCost ? '<span style="color:#c8cdd4;margin-left:6px;font-size:17px;line-height:1">›</span>' : ''}
+      </div></div>`;
   document.documentElement.classList.add('zhj-form-page');
   openModal(`<div class="zhj-nav" style="position:sticky;top:0;z-index:3">
       <span class="nv-l" data-act="closeModal"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></span>
@@ -11494,7 +11553,7 @@ function zhjProdView(id) {
       <div class="zgroup">${row('货品类别', esc(p.category || '未分类'))}</div>
       <div class="zgroup">
         ${row('单位', esc(p.unit || '个'))}
-        ${pr ? row('成本价', ymoney(p.cost || 0)) : ''}
+        ${pr ? costRow() : ''}
         ${pr ? row('零售价', ymoney(p.price || 0)) : ''}
         ${pr && p.wholesale != null && p.wholesale !== '' ? row('批发价', ymoney(p.wholesale)) : ''}
         ${pr && p.vipPrice != null && p.vipPrice !== '' ? row('大客户价', ymoney(p.vipPrice)) : ''}
@@ -11511,6 +11570,7 @@ function zhjProdView(id) {
     </div>`);
   if ($('#pvImg')) $('#pvImg').onclick = () => { if (p.img) { closeModal(); imgView(p.id); } else if (can('prod.edit')) { closeModal(); imgView(p.id); } };
   if ($('#pvAdj')) $('#pvAdj').onclick = () => { closeModal(); if (typeof stockModal === 'function') stockModal('check', p.id, 'prodView'); };
+  if ($('#pvCost')) $('#pvCost').onclick = () => { closeModal(); costAdjust(p.id, 'prodView'); };
 }
 function zhjPartyView(type, id) {
   const isC = type === 'customers', r = byId(db[type], id);
@@ -18075,6 +18135,14 @@ const A = {
     if (act === 'inbound') {
       closeModal();
       setTimeout(() => orderFulfillModal(kind, o), 60);
+      return;
+    }
+    // 退货单：入库 / 出库（待入库、待出库 → 已入库、已出库）
+    // 复用桌面端的 orderAct('post')：弹备注 → 调 POST /api/orders/:kind/:id/post 改库存。
+    // 之前这个分支漏了，按钮点上去毫无反应（2026-12-07 反馈）。
+    if (act === 'post') {
+      closeModal();
+      setTimeout(() => orderAct('post', kind, o.id), 60);
       return;
     }
   },

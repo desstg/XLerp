@@ -120,7 +120,14 @@ const S = {
   audit: { run: (t, u, a, d, ip) => LDB.audit(t, u, a, d, ip) },
   layerAll: { all: (pid, wh) => LDB.layerAll(pid, wh) },
   layerSum: { get: pid => LDB.layerSum(pid) },
-  layerIns: { run: rec => LDB.layerIns(rec) },
+  // ⚠ 这里必须把 SQL 的「位置参数」还原成对象再交给 LDB。
+  //   server.js 里写的是 S.layerIns.run(uid(), p.id, wh, date, qty, unit, ref, created_at)；
+  //   早期这里只写了 run: rec => LDB.layerIns(rec)，只收了第一个参数（一个 uid 字符串），
+  //   LDB.layerIns 又对参数赋 rowid，于是报 "Cannot create property 'rowid' on string"。
+  //   移动加权成本口径不走这条路径，只有 FIFO 才会踩到（2026-12-07 真机反馈）。
+  layerIns: { run: (id, productId, wh, date, qty, unit, ref, createdAt) => LDB.layerIns({
+    id, product_id: productId, wh, date, qty, unit, ref, created_at: createdAt,
+  }) },
   layerUpd: { run: (rowid, qty) => LDB.layerUpd(rowid, qty) },
   layerDel: { run: rowid => LDB.layerDel(rowid) },
   layerClear: { run: pid => LDB.layerClear(pid) },
@@ -301,6 +308,38 @@ async function xerpDispatch(method, url, body, token) {
   if (hit.admin && !(user && user.role === 'admin')) { const e = new Error('只有管理员能操作'); e.status = 403; throw e; }
 
   const ctx = { method, url: pathPart, params, query, body: body || {}, user, perms, ip: '' };
+
+  // —— 功能权限检查 ——
+  // 必须和服务器版 handleApi 里那段一致：
+  //     const need = typeof r.perm === 'function' ? r.perm(ctx) : r.perm;
+  //     if (need && !ctx.perms.has(need)) fail('没有权限：…', 403);
+  // 单机版以前完全没有这一步（只查了 admin），等于任何登录用户都能调任何接口 ——
+  // 业务员能改设置、能看成本价（2026-12-07 全功能排查发现）。
+  if (hit.perm) {
+    const need = typeof hit.perm === 'function' ? hit.perm(ctx) : hit.perm;
+    if (need && !perms.has(need)) {
+      const e = new Error('没有权限：' + (PERM_LABEL[need] || need));
+      e.status = 403;
+      throw e;
+    }
+  }
+
+  // —— 试看模式（readonly_lock）写库拦截 ——
+  // 服务器版在 HTTP 层拦，单机版走不到那层，所以以前试看角色能随便写库。
+  // 白名单和服务器版保持一致：只放不写业务数据的接口。
+  // ⚠ 正则里用 [/] 而不是 \\/ —— 这段是模板字符串，写 \\/ 会被转义掉，
+  //   生成出 /^/api/(login|…)/ 这种残缺正则，整个文件直接跑不起来
+  //   （2026-12-07 踩过：window.XerpLocal 变成 undefined）。
+  if (hit.auth && user && user.role !== 'admin'
+    && perms.has('readonly_lock')
+    && /^(POST|PUT|DELETE|PATCH)$/.test(method)
+    && !/^[/]api[/](login|logout|webdav)([/]|$)/.test(pathPart)
+    && !/^[/]api[/]portal[/]/.test(pathPart)) {
+    const e = new Error('当前账号是试看模式，只能查看，不能保存。需要修改请让管理员调整角色权限。');
+    e.status = 403;
+    throw e;
+  }
+
   try {
     const out = hit.handler(ctx);
     return out === undefined ? {} : out;
@@ -319,12 +358,23 @@ window.XerpLocal = {
   // 替换 WebDAV 的底层传输：单机模式下 fetch 发不了 PROPFIND（CORS/预检），
   // 由 boot.js 注入安卓原生的实现；服务器模式不调用它，走原生 fetch。
   setDavTransport: fn => { __davTransport = fn || null; },
-  // 定时备份的「心跳」。
-  // 服务器版靠 server.js 尾部的 setInterval(davAutoTick, 60e3) 驱动，
-  // 单机版的构建把那段启动代码切掉了 —— davAutoTick 定义了却没人调，
-  // 结果是单机版定时备份从来不跑（不是「不补跑」，是根本不动，2026-12-06 用户反馈）。
-  // 这里把函数导出来，交给 boot.js 在库打开之后按同样的节奏启动。
+  // 定时任务的「心跳」。
+  // 服务器版靠 server.js 尾部的 setInterval 驱动，单机版的构建把那一段启动代码切掉了，
+  // 结果是这些函数定义了却没人调，单机版上对应功能等于没开（2026-12-06 ~ 12-07 陆续反馈）：
+  //   davAutoTick      → WebDAV 定时备份不补跑（v2.22.9 已修）
+  //   tickPendingShip  → 「销售单自动发货」的延迟发货永远不触发
+  //   tickAutoComplete → 「销售单自动完成」永远不自动完成
+  // 统一导出，交给 boot.js 按和服务器版一样的节奏启动。
   autoTick: () => davAutoTick().catch(() => {}),
+  tickShip: () => tickPendingShip(null),
+  tickComplete: () => tickAutoComplete(null),
+  // 实时备份的启动补排：关机期间没有写请求，没人触发 dawLiveNotify，
+  // 重启后也不会自己补。启动时排一次，让「关机前没来得及传的改动」能补上。
+  davLiveKick: () => { try { if (davCfg().mode === 'live') davLiveNotify(); } catch (e) {} },
+  // 重启后把「待发货 + 有计划时间」的单恢复到内存队列。
+  // 服务器版在启动时调用；单机版不调的话，设了延迟发货再关掉 App，
+  // 队列就永久丢了，那张单再也不会自动发货。
+  restoreShipQueue: () => restoreShipQueue(),
   davCfgNow: () => davCfg(),
 };
 })();   // IIFE 结束

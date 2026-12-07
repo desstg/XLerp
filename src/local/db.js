@@ -109,6 +109,17 @@ class LocalDB {
     for (const m of await all('meta')) this.meta.set(m.k, m.v);
     this.layers = await all('layers');
     this.auditLog = await all('audit');
+    // 让 SQL 兼容层的 audit 表跟 auditLog 对齐。
+    // 真正的持久化走 auditLog ↔ 'audit' objectStore；而 /api/audit 查的是
+    // `SELECT * FROM audit ORDER BY id DESC LIMIT ?`（走 sqlTables.audit）。
+    // 这两份以前各走各的、从不互通，于是单机版「操作日志」页永远 0 条 ——
+    // 改了什么、谁改的都查不到（2026-12-07 全功能排查发现）。
+    if (this.sqlTables && Array.isArray(this.sqlTables.audit)) {
+      this.sqlTables.audit.length = 0;
+      this.auditLog.forEach((a, i) => this.sqlTables.audit.push({
+        id: i + 1, time: a.time, username: a.username, action: a.action, detail: a.detail, ip: a.ip,
+      }));
+    }
     // SQL 兼容层的表：一张表一个 store，直接 getAll
     //
     // ⚠ 真机（Android 11 / MI 9 WebView）上的数据丢失事故：
@@ -320,6 +331,18 @@ class LocalDB {
   audit(time, username, action, detail, ip) {
     this.auditLog.push({ time, username, action, detail, ip });
     if (this.auditLog.length > 2000) this.auditLog.shift();
+    // 同步写进 sqlTables.audit —— /api/audit 查的是这张表：
+    //   route('GET','/api/audit', … db.prepare('SELECT * FROM audit ORDER BY id DESC …'))
+    // 以前只 push 到 auditLog（内存数组），表里一直是空的，
+    // 单机版的「操作日志」页面因此永远显示 0 条，改了什么、谁改的都查不到
+    // （2026-12-07 全功能排查时发现）。
+    const tbl = this.sqlTables && this.sqlTables.audit;
+    if (Array.isArray(tbl)) {
+      let nextId = 1;
+      for (const r of tbl) if ((r.id || 0) >= nextId) nextId = r.id + 1;
+      tbl.push({ id: nextId, time, username, action, detail, ip });
+      if (tbl.length > 2000) tbl.splice(0, tbl.length - 2000);
+    }
     this.markDirty();
   }
   auditList(limit = 200) {

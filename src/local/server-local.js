@@ -10,7 +10,7 @@
  *   - 不含 HTTP 服务、日志文件、远程访问、快递鸟、消息推送、演示数据
  * 业务规则（库存、批次、成本、单据状态机、权限）与服务器版完全一致。
  */
-const VERSION = '2.22.9';
+const VERSION = '2.23.0';
 const argv = [];
 const arg = (name, def) => def;
 
@@ -64,7 +64,14 @@ const S = {
   audit: { run: (t, u, a, d, ip) => LDB.audit(t, u, a, d, ip) },
   layerAll: { all: (pid, wh) => LDB.layerAll(pid, wh) },
   layerSum: { get: pid => LDB.layerSum(pid) },
-  layerIns: { run: rec => LDB.layerIns(rec) },
+  // ⚠ 这里必须把 SQL 的「位置参数」还原成对象再交给 LDB。
+  //   server.js 里写的是 S.layerIns.run(uid(), p.id, wh, date, qty, unit, ref, created_at)；
+  //   早期这里只写了 run: rec => LDB.layerIns(rec)，只收了第一个参数（一个 uid 字符串），
+  //   LDB.layerIns 又对参数赋 rowid，于是报 "Cannot create property 'rowid' on string"。
+  //   移动加权成本口径不走这条路径，只有 FIFO 才会踩到（2026-12-07 真机反馈）。
+  layerIns: { run: (id, productId, wh, date, qty, unit, ref, createdAt) => LDB.layerIns({
+    id, product_id: productId, wh, date, qty, unit, ref, created_at: createdAt,
+  }) },
   layerUpd: { run: (rowid, qty) => LDB.layerUpd(rowid, qty) },
   layerDel: { run: rowid => LDB.layerDel(rowid) },
   layerClear: { run: pid => LDB.layerClear(pid) },
@@ -942,7 +949,10 @@ function saveOrder(ctx, kind, id, noTx = false) {
       put(C.col, o); audit(ctx, '修改' + C.title, o.no + note);
       return o;
     }
-    // 关掉「采购单需审核」时，新建采购单直接是「已审核」，省掉审核这一步直接去入库
+    // 采购单初始状态只看「采购单自动审核」这一个开关：
+    //   打勾（purchaseApprove === false）→ 建单即「已审核」，第 1 个圆点亮
+    //   没打勾 → 「待审核」，第 1 个圆点灰，等人工审核
+    // 不能因为开了「自动入库」就强行设成已审核 —— 那样第 1 个点会骗人。
     const firstStatus = kind === 'purchase' && !purchaseApproveOn() ? '已审核' : C.statuses[0];
     const o = { id: uid(), no: nextNo(C), ...data, status: firstStatus, [C.paidKey]: 0, createdAt: today(), creator: ctx.user.name };
     if (firstStatus === '已审核') { o.approver = ctx.user.name; o.approvedAt = new Date().toISOString(); o.autoApproved = true; }
@@ -959,7 +969,7 @@ function saveOrder(ctx, kind, id, noTx = false) {
         shipQueuePush(o.id, o.shipAt);
       } else {
         try {
-          const doc = createOrderFulfillment(ctx, 'sales', o, { wh: pickWh(b.wh) });
+        const doc = createOrderFulfillment(ctx, 'sales', o, { wh: pickWh(b.wh) });
           const fresh = get(C.col, o.id);
           if (fresh) Object.assign(o, fresh);
           if (doc) { o.shipDate = doc.date; o.wh = doc.wh; put(C.col, o); }
@@ -970,7 +980,7 @@ function saveOrder(ctx, kind, id, noTx = false) {
       }
     }
     // 开了「采购单自动入库」：建好马上按全量生成入库单，状态一步推到「已入库」。
-    // 失败（商品已删除等）不阻断开单，单据留在「已审核」，用户仍可手动入库。
+    // 失败（商品已删除、仓库不存在等）不阻断开单，单据留在「已审核」，用户仍可手动入库。
     if (kind === 'purchase' && autoInboundOn() && o.status === '已审核') {
       try {
         const doc = createOrderFulfillment(ctx, 'purchase', o, { wh: pickWh(b.wh) });
@@ -979,7 +989,13 @@ function saveOrder(ctx, kind, id, noTx = false) {
         if (doc) { o.wh = doc.wh; put(C.col, o); }
         audit(ctx, '自动入库', o.no + (doc ? ' ' + doc.no : ''));
       } catch (e) {
-        log('采购单自动入库失败（单据仍为已审核）：' + o.no + ' ' + e.message);
+        // 不能只 log：单机版的 log 是空函数，手机上完全看不到，
+        // 用户只会发现「开关开了但没入库」。记进审计 + 挂到返回体上，前端能提示。
+        const why = e && e.message || String(e);
+        log('采购单自动入库失败（单据仍为已审核）：' + o.no + ' ' + why);
+        o.autoInboundError = why;
+        put(C.col, o);
+        audit(ctx, '自动入库失败', o.no + ' ' + why);
       }
     }
     return o;
@@ -1046,12 +1062,18 @@ function lineSerials(b, p, i, k) {
 //   ④ 没有未作废的销售退货单挂在它下面
 //   ⑤ 开单日（o.date）距今 >= N 天（设置里的 autoCompleteDays）
 // 定时器每 10 分钟扫一次；也可以在任意单据变更时点调用 tickAutoComplete() 立刻生效
-function autoCompletable(o, days, todayStr) {
+function autoCompletable(o, days, todayStr, returnedIds) {
   if (o.status !== '已发货') return false;
   const due = round2(orderTotal(o) - (o.received || 0));
   if (due > 0.001) return false;
   if ((o.refunded || 0) > 0.001) return false;
-  if (list('salesReturns').some(r => r.srcId === o.id && r.status !== '已作废')) return false;
+  // 有退货的单不能自动完成。
+  // returnedIds 是调用方预先算好的「有有效退货的销售单 id 集合」——
+  // 在循环里现扫退货表是 O(单数 × 退货数)，几千单时就是几百万次比较，
+  // 每 10 分钟扫一次在低端手机上会被感知到。预计算后降到 O(单数 + 退货数)。
+  if (returnedIds) {
+    if (returnedIds.has(o.id)) return false;
+  } else if (list('salesReturns').some(r => r.srcId === o.id && r.status !== '已作废')) return false;
   const d0 = String(o.date || '').slice(0, 10);
   if (!isDate(d0)) return false;
   const diffDays = Math.floor((Date.parse(todayStr + 'T00:00:00Z') - Date.parse(d0 + 'T00:00:00Z')) / 864e5);
@@ -1061,8 +1083,10 @@ function tickAutoComplete(ctx) {
   const cfg = autoCompleteCfg();
   if (!cfg) return [];
   const t = today(), done = [];
+  // 先把「有有效退货的销售单」一次性算出来，避免在循环里反复扫退货表
+  const returnedIds = new Set(list('salesReturns').filter(r => r.status !== '已作废').map(r => r.srcId));
   for (const o of list('sales')) {
-    if (!autoCompletable(o, cfg.days, t)) continue;
+    if (!autoCompletable(o, cfg.days, t, returnedIds)) continue;
     o.status = '已完成';
     o.completedAt = new Date().toISOString();
     o.autoCompleted = true;
@@ -1103,11 +1127,18 @@ function restoreShipQueue() {
 
 /** 每分钟跑一次：到点的单自动发货 */
 function tickPendingShip(ctx) {
-  if (!shipQueue.length) return [];
   const now = Date.now();
-  const due = shipQueue.filter(x => x.at <= now);
-  if (!due.length) return [];
-  shipQueue = shipQueue.filter(x => x.at > now);
+  // 以数据库为准，内存队列只当加速用。
+  // 单机版 App 随时会被系统杀掉：建单时 push 进队列，进程一死队列就没了，
+  // 重启后虽然会 restoreShipQueue()，但万一那一步没跑成（异常被吞、库还没 load 完），
+  // 到点的单就永远发不出去。直接扫「待发货 + 有计划时间 + 已到点」最保险。
+  const dueIds = new Set(shipQueue.filter(x => x.at <= now).map(x => x.id));
+  for (const o of list('sales')) {
+    if (o.status === '待发货' && o.shipAt && Date.parse(o.shipAt) <= now) dueIds.add(o.id);
+  }
+  if (!dueIds.size) return [];
+  const due = [...dueIds].map(id => ({ id }));
+  shipQueue = shipQueue.filter(x => x.at > now && !dueIds.has(x.id));
   const done = [];
   // 系统定时器触发的 ctx：补全权限集合（createOrderFulfillment 会查 ctx.perms）
   // PERMS 是 [[key, label, group], ...]，取每组的第一个元素
@@ -1153,7 +1184,28 @@ function orderAction(ctx, kind, id, action) {
       // 手动发货：取消延迟计划，免得队列到点又处理一次
       if (o.shipAt) { delete o.shipAt; shipQueueRemove(o.id); }
     } else if (action === 'complete' && kind === 'sales') { need('已发货'); o.status = '已完成'; }
-    else if (action === 'approve' && kind === 'purchase') { need('待审核'); o.status = '已审核'; o.approver = ctx.user.name; }
+    else if (action === 'approve' && kind === 'purchase') {
+      need('待审核'); o.status = '已审核'; o.approver = ctx.user.name;
+      // 先落库：下面 createOrderFulfillment 内部会 get(C.col, srcOrderId) 再校验状态，
+      // 不先 put 的话它读到的还是「待审核」，直接被「只有已审核的采购订单可以生成采购入库单」挡掉。
+      put(C.col, o);
+      // 「采购单自动入库」的语义是「单据一进已审核就自动生成入库单」，
+      // 不只是「新建时就已经审核的那种」才算。以前只在 saveOrder 里检查一次，
+      // 没开「采购单自动审核」的单子审核完就停住了，还得手动点入库（2026-12-07 反馈）。
+      if (autoInboundOn()) {
+        try {
+          const doc = createOrderFulfillment(ctx, 'purchase', o, { wh: pickWh(b.wh) });
+          Object.assign(o, get(C.col, id));
+          if (doc) { o.inDate = doc.date; o.wh = doc.wh; }
+          audit(ctx, '自动入库', o.no + (doc ? ' ' + doc.no : ''));
+        } catch (e) {
+          const why = e && e.message || String(e);
+          log('采购单自动入库失败（单据仍为已审核）：' + o.no + ' ' + why);
+          o.autoInboundError = why;
+          audit(ctx, '自动入库失败', o.no + ' ' + why);
+        }
+      }
+    }
     else if (action === 'unapprove' && kind === 'purchase') { need('已审核'); o.status = '待审核'; o.approver = ''; }
     else if (action === 'inbound' && kind === 'purchase') {
       need('已审核');
@@ -1759,6 +1811,8 @@ function saveStockDoc(ctx, noTx = false) {
     const sn = items.flatMap(i => i.serials || []);
     if (new Set(sn).size < sn.length) fail('同一张单据里序列号有重复');
     items.forEach(i => { if (i.serials) checkSerials(get('products', i.productId), i.serials, dir === 'in' ? 1 : -1, wh); });
+    // 入库单/出库单是否要审核，只看「入库单自动审核」「出库单自动审核」这两个开关。
+    // 不能让「采购单自动入库」把这一步绕过去 —— 那样第 3 个小圆点就永远亮着，失去意义。
     const pending = needApprove(dir);
     const useBom = dir === 'in' && b.type === '生产入库' && !!b.bom;
     if (useBom && !ctx.perms.has('bom')) fail('没有权限：' + PERM_LABEL.bom + (enabledModules().includes('bom') ? '' : '（「生产 / BOM」模块未启用）'), 403);
@@ -4821,6 +4875,38 @@ async function xerpDispatch(method, url, body, token) {
   if (hit.admin && !(user && user.role === 'admin')) { const e = new Error('只有管理员能操作'); e.status = 403; throw e; }
 
   const ctx = { method, url: pathPart, params, query, body: body || {}, user, perms, ip: '' };
+
+  // —— 功能权限检查 ——
+  // 必须和服务器版 handleApi 里那段一致：
+  //     const need = typeof r.perm === 'function' ? r.perm(ctx) : r.perm;
+  //     if (need && !ctx.perms.has(need)) fail('没有权限：…', 403);
+  // 单机版以前完全没有这一步（只查了 admin），等于任何登录用户都能调任何接口 ——
+  // 业务员能改设置、能看成本价（2026-12-07 全功能排查发现）。
+  if (hit.perm) {
+    const need = typeof hit.perm === 'function' ? hit.perm(ctx) : hit.perm;
+    if (need && !perms.has(need)) {
+      const e = new Error('没有权限：' + (PERM_LABEL[need] || need));
+      e.status = 403;
+      throw e;
+    }
+  }
+
+  // —— 试看模式（readonly_lock）写库拦截 ——
+  // 服务器版在 HTTP 层拦，单机版走不到那层，所以以前试看角色能随便写库。
+  // 白名单和服务器版保持一致：只放不写业务数据的接口。
+  // ⚠ 正则里用 [/] 而不是 \/ —— 这段是模板字符串，写 \/ 会被转义掉，
+  //   生成出 /^/api/(login|…)/ 这种残缺正则，整个文件直接跑不起来
+  //   （2026-12-07 踩过：window.XerpLocal 变成 undefined）。
+  if (hit.auth && user && user.role !== 'admin'
+    && perms.has('readonly_lock')
+    && /^(POST|PUT|DELETE|PATCH)$/.test(method)
+    && !/^[/]api[/](login|logout|webdav)([/]|$)/.test(pathPart)
+    && !/^[/]api[/]portal[/]/.test(pathPart)) {
+    const e = new Error('当前账号是试看模式，只能查看，不能保存。需要修改请让管理员调整角色权限。');
+    e.status = 403;
+    throw e;
+  }
+
   try {
     const out = hit.handler(ctx);
     return out === undefined ? {} : out;
@@ -4839,12 +4925,23 @@ window.XerpLocal = {
   // 替换 WebDAV 的底层传输：单机模式下 fetch 发不了 PROPFIND（CORS/预检），
   // 由 boot.js 注入安卓原生的实现；服务器模式不调用它，走原生 fetch。
   setDavTransport: fn => { __davTransport = fn || null; },
-  // 定时备份的「心跳」。
-  // 服务器版靠 server.js 尾部的 setInterval(davAutoTick, 60e3) 驱动，
-  // 单机版的构建把那段启动代码切掉了 —— davAutoTick 定义了却没人调，
-  // 结果是单机版定时备份从来不跑（不是「不补跑」，是根本不动，2026-12-06 用户反馈）。
-  // 这里把函数导出来，交给 boot.js 在库打开之后按同样的节奏启动。
+  // 定时任务的「心跳」。
+  // 服务器版靠 server.js 尾部的 setInterval 驱动，单机版的构建把那一段启动代码切掉了，
+  // 结果是这些函数定义了却没人调，单机版上对应功能等于没开（2026-12-06 ~ 12-07 陆续反馈）：
+  //   davAutoTick      → WebDAV 定时备份不补跑（v2.22.9 已修）
+  //   tickPendingShip  → 「销售单自动发货」的延迟发货永远不触发
+  //   tickAutoComplete → 「销售单自动完成」永远不自动完成
+  // 统一导出，交给 boot.js 按和服务器版一样的节奏启动。
   autoTick: () => davAutoTick().catch(() => {}),
+  tickShip: () => tickPendingShip(null),
+  tickComplete: () => tickAutoComplete(null),
+  // 实时备份的启动补排：关机期间没有写请求，没人触发 dawLiveNotify，
+  // 重启后也不会自己补。启动时排一次，让「关机前没来得及传的改动」能补上。
+  davLiveKick: () => { try { if (davCfg().mode === 'live') davLiveNotify(); } catch (e) {} },
+  // 重启后把「待发货 + 有计划时间」的单恢复到内存队列。
+  // 服务器版在启动时调用；单机版不调的话，设了延迟发货再关掉 App，
+  // 队列就永久丢了，那张单再也不会自动发货。
+  restoreShipQueue: () => restoreShipQueue(),
   davCfgNow: () => davCfg(),
 };
 })();   // IIFE 结束

@@ -205,27 +205,53 @@
 
   /* ---------- 首次进入单机模式的初始化 ---------- */
   /**
-   * 单机版的定时备份心跳。
+   * 单机版的定时任务心跳。
    *
-   * 服务器版由 server.js 尾部的 setInterval(davAutoTick, 60e3) 驱动；
-   * 单机版的构建把那一段启动代码切掉了，davAutoTick 定义了却没人调，
-   * 于是「定时备份」在单机版上从来不触发 —— 用户设了时间，到点不开 App 不补，
-   * 开了 App 也不跑（2026-12-06 反馈）。
+   * 服务器版由 server.js 尾部那一串 setInterval 驱动；单机版的构建是按行区间切片的，
+   * 切到「消息通知」就停了，尾部这些启动代码全都没了 —— 函数写在业务段里，但没人调用。
+   * 表现就是「开关打开了，功能永远不触发」：
+   *   - WebDAV 定时备份        → davAutoTick      每 60 秒
+   *   - 销售单自动发货（延迟）  → tickPendingShip  每 60 秒
+   *   - 销售单自动完成         → tickAutoComplete 每 10 分钟
    *
-   * 这里按和服务器版一样的节奏补上：
-   *   - 启动 30 秒后先跑一次（补上关机期间错过的时点）
-   *   - 之后每分钟一次（davAutoTick 内部用 lastCheck 去重，不会重复备份）
-   *
-   * 只在单机模式启动，且整个过程幂等（重复调用不会起多个定时器）。
+   * 这里按和服务器版完全一样的节奏补上。全部幂等，重复调用不会起多份。
+   * 必须等 ready() 之后才启动：这几个函数都要读 meta/settings，库没打开读到的是空。
    */
-  let autoTickTimer = null, autoTickFirst = null;
+  const timers = [];
+  // 调试用：每个定时器跑了多少次。排查「开关开了但没反应」时，
+  // 先看这里就知道是定时器没跑，还是跑了但没命中条件。
+  const tickCounts = { autoTick: 0, tickShip: 0, tickComplete: 0, davLiveKick: 0 };
   function startAutoTimers() {
-    if (autoTickTimer || autoTickFirst) return;
-    const tick = () => {
-      try { window.XerpLocal.autoTick && window.XerpLocal.autoTick(); } catch (e) {}
-    };
-    autoTickFirst = setTimeout(tick, 30e3);
-    autoTickTimer = setInterval(tick, 60e3);
+    if (timers.length) return;
+    const safe = fn => () => { try { fn && fn(); } catch (e) {} };
+    try { window.__xerpTickCounts = tickCounts; } catch (e) {}
+
+    // WebDAV 定时备份：启动 30 秒后先补一次错过的时点，之后每分钟
+    timers.push(setTimeout(safe(() => { tickCounts.autoTick++; window.XerpLocal.autoTick(); }), 30e3));
+    timers.push(setInterval(safe(() => { tickCounts.autoTick++; window.XerpLocal.autoTick(); }), 60e3));
+
+    // 延迟发货扫描：启动 20 秒后先跑一次，之后每分钟
+    // ── 为什么要「先跑一次」：Android WebView 在 App 不可见时会把定时器挂起，
+    //    用户关掉 App 期间到点的单没人处理。重新打开后如果只靠 setInterval，
+    //    得再等满 60 秒才轮到第一次 —— 用户会觉得「开了 App 也没反应」。
+    timers.push(setTimeout(safe(() => { tickCounts.tickShip++; window.XerpLocal.tickShip(); }), 20e3));
+    timers.push(setInterval(safe(() => { tickCounts.tickShip++; window.XerpLocal.tickShip(); }), 60e3));
+
+    // 自动完成扫描：启动 40 秒后先跑一次，之后每 10 分钟（条件苛刻，不用太勤）
+    timers.push(setTimeout(safe(() => { tickCounts.tickComplete++; window.XerpLocal.tickComplete(); }), 40e3));
+    timers.push(setInterval(safe(() => { tickCounts.tickComplete++; window.XerpLocal.tickComplete(); }), 10 * 60e3));
+
+    // 从数据库把「待发货 + 有计划时间」的单恢复进内存队列。
+    // 服务器版在启动时做这一步；单机版不做的话，设了延迟发货再关 App，
+    // 队列是纯内存的，重启就空了，那张单永远不会自动发货。
+    try { window.XerpLocal.restoreShipQueue(); } catch (e) {}
+
+    // 实时备份补排一次：关机期间没有写请求，没人触发备份，
+    // 关机前 25 秒去抖窗口里没传的改动就丢了。启动时排一次能补上。
+    timers.push(setTimeout(safe(() => window.XerpLocal.davLiveKick()), 30e3));
+
+    // 调试用：出问题时能在 WebView 里直接看定时器起没起、起了几个
+    try { window.__xerpTimers = timers; } catch (e) {}
   }
 
   async function bootLocal() {
