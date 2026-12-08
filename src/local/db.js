@@ -251,7 +251,23 @@ class LocalDB {
       // ⚠ 跳过「本次启动读取失败」的表：内存里那份是空的，真写下去就把磁盘上的账号抹了。
       //   宁可这次不落盘（下次启动重读），也不能销毁用户数据。
       for (const t of ['users', 'sessions', 'roles', 'images']) {
-        if (this.failedStores && this.failedStores.has(t) && (this.sqlTables[t] || []).length === 0) continue;
+        // 只在「内存里是空的」时候才跳过。
+        //
+        // 原来的条件是 `failedStores.has(t) && (sqlTables[t]||[]).length === 0`，
+        // 本意是「这次启动读失败、内存也没有，就别拿空去覆盖磁盘」。
+        // 但反过来说：**只要内存里有内容，就一定要写下去** ——
+        // 2026-12-08「还原后图片全没、重开 App 更没」就是这条踩的：
+        //   1) App 启动时 t_images 读到空（首帧连接可见性问题），标记 failedStores.add('images')
+        //   2) 用户导入备份，importData 往 sqlTables.images 塞了 2 条
+        //   3) flush 时因为 failedStores.has('images') 直接 continue ——
+        //      内存里好好的 2 张图一张没落盘，热的时候能看，一重开就没了
+        //   failedStores 的语义是「别用空覆盖」，不是「这张表永远别写」。
+        //   所以条件收紧成：只有在**没东西可写**时才跳过。
+        const n = (this.sqlTables[t] || []).length;
+        if (this.failedStores && this.failedStores.has(t) && n === 0) continue;
+        // 写成功了就说明磁盘能接受这张表，撤销「读取失败」的标记，
+        // 免得下次启动又被无谓地跳过一整轮。
+        if (this.failedStores && n > 0) this.failedStores.delete(t);
         const st = tx.objectStore('t_' + t);
         st.clear();
         for (const row of this.sqlTables[t] || []) {

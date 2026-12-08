@@ -20,7 +20,7 @@ const tls = require('tls');
 const zlib = require('zlib');
 const { DatabaseSync } = require('node:sqlite');
 
-const VERSION = '2.23.1';
+const VERSION = '2.23.2';
 const argv = process.argv.slice(2);
 const arg = (name, def) => { const i = argv.indexOf('--' + name); return i >= 0 && argv[i + 1] ? argv[i + 1] : def; };
 
@@ -413,14 +413,62 @@ function writeAll(data) {
   db.exec('DELETE FROM images');
   const ins = db.prepare('INSERT OR REPLACE INTO images (id, mime, data, updated_at) VALUES (?, ?, ?, ?)');
   const imgList = Array.isArray(data.images) ? data.images : [];
+  let imgOk = 0, imgSkip = 0;
   for (const i of imgList) {
-    if (!i || typeof i.id !== 'string' || !IMG_TYPES.includes(i.mime) || typeof i.data !== 'string') continue;
-    const buf = Buffer.from(i.data, 'base64');
+    if (!i || typeof i.id !== 'string') { imgSkip++; continue; }
+    // mime 容错：老备份里可能写成 image/jpg、IMAGE/JPEG，甚至整个字段缺失。
+    // 严格白名单（IMG_TYPES.includes）会把这些图静默丢掉，用户只看到「还原成功但没图」。
+    const mime = String(i.mime || '').toLowerCase() === 'image/jpg' ? 'image/jpeg' : String(i.mime || '').toLowerCase();
+    const m2 = IMG_TYPES.includes(mime) ? mime : 'image/jpeg';
+    // data 必须是 base64 字符串；万一给的是字节数组也认
+    const b64 = imgToB64(i.data);
+    if (!b64) { imgSkip++; continue; }
+    const buf = Buffer.from(b64, 'base64');
     // 不能再用 imgMime(buf) 校验：单机版的 Buffer 是 shim，文件头解析偶有差异，
     // 校验不过会静默跳过（看着像「还原成功但没图」）。
     // 只做长度和 mime 白名单校验，mime 在写入时就已确定，足够。
-    if (buf.length && buf.length <= IMG_MAX) ins.run(i.id, i.mime, buf, new Date().toISOString());
+    if (buf.length && buf.length <= IMG_MAX) { ins.run(i.id, m2, buf, new Date().toISOString()); imgOk++; }
+    else imgSkip++;
   }
+  // 还原完在日志里留一行，手机上「日志」页能直接看到到底恢复了多少张图。
+  // 以前这一步什么都不打，出问题只能猜。
+  if (imgList.length || imgSkip) log(`图片还原：写入 ${imgOk} 张，跳过 ${imgSkip} 张（备份里共 ${imgList.length} 条）`);
+}
+/** 图片字节的三种形态统一成 base64 字符串：Node Buffer / Uint8Array / 已经是 base64 的字符串。
+ *  空值或认不出来的返回 ''（调用方据此过滤掉这一条）。
+ *
+ *  ⚠ 位置很重要：必须放在 writeAll() **之后**。
+ *    单机版的构建（tools/build-local.cjs）是从 seed() 之后跳到 writeAll() 开始切的，
+ *    writeAll() 之前那段会被整块丢掉。第一版写在那里，结果生成的
+ *    server-local.js 里 imgToB64 没了，build() 一调就 ReferenceError。 */
+function imgToB64(v) {
+  if (!v) return '';
+  if (typeof v === 'string') return v;
+  const bytes = v.__bytes || (typeof Uint8Array !== 'undefined' && v instanceof Uint8Array ? v
+    : (typeof ArrayBuffer !== 'undefined' && v instanceof ArrayBuffer ? new Uint8Array(v) : null));
+  if (!bytes) return '';
+  return Buffer.from(Array.from(bytes)).toString('base64');
+}
+/** 读取图片时把 data 还原成「真正的图片字节」。
+ *
+ *  ⚠ 这里是 2026-12-08「手机上还原后商品图/票据影像全空白」的最后一块拼图。
+ *    images 表里的 data 有两种形态：
+ *      上传时  → 字节（服务器版是 Node Buffer，单机版是 Uint8Array）
+ *      还原后  → base64 **字符串**（writeAll 解析备份里的字符串再写回去，
+ *                而 sqlshim 是原样保存的，不会转成字节）
+ *    原来读取处一律写 `Buffer.from(r.data)`：
+ *      · r.data 是字节   → 正确
+ *      · r.data 是字符串 → Buffer.from(字符串) 按 **UTF-8** 编码，
+ *        于是返回的「图片」其实是 "iVBORw0KGgo..." 这段 base64 文本本身，
+ *        尺寸还正好对得上（96 字节之类的），<img> 拿到一堆文本自然显示不出来。
+ *    所以：字符串一律按 base64 解；字节原样；认不出来返回空 Buffer 由调用方 404。 */
+function imgBytes(v) {
+  if (!v) return Buffer.alloc(0);
+  if (typeof v === 'string') return Buffer.from(v, 'base64');
+  const bytes = v.__bytes || (typeof Uint8Array !== 'undefined' && v instanceof Uint8Array ? v
+    : (typeof ArrayBuffer !== 'undefined' && v instanceof ArrayBuffer ? new Uint8Array(v) : null));
+  if (!bytes) return Buffer.alloc(0);
+  return Buffer.from(Array.from(bytes));
 }
 // 保证有默认仓库，且每个商品都有分仓库存 p.wh（{仓库id: 数量}，合计等于 p.stock；旧数据全部归入默认仓库）
 function ensureWh() {
@@ -534,7 +582,7 @@ function getProductImage(ctx, id) {
   if (!['inv.view', 'prod.view', 'sales', 'purchase', 'dashboard', 'reports'].some(k => ctx.perms.has(k))) fail('没有权限查看商品', 403);
   if (String(id).startsWith('bx_')) fail('这个商品没有图片', 404);
   const r = db.prepare('SELECT mime, data FROM images WHERE id = ?').get(id) || fail('这个商品没有图片', 404);
-  return { [RAW]: { type: r.mime, body: Buffer.from(r.data) } };
+  return { [RAW]: { type: r.mime, body: imgBytes(r.data) } };
 }
 const whName = id => (get('warehouses', id) || {}).name || '已删除仓库';
 const whQty = (p, w) => (p.wh && p.wh[w]) || 0;
@@ -3248,7 +3296,7 @@ function getOrderImage(ctx, kind, id, k) {
   const { col, o } = ordImgTarget(kind, id);
   if (!(Array.isArray(o.imgs) ? o.imgs : []).includes(k)) fail('票据影像不存在', 404);
   const r = db.prepare('SELECT mime, data FROM images WHERE id = ?').get('ob_' + col + '_' + o.id + '_' + k) || fail('票据影像不存在', 404);
-  return { [RAW]: { type: r.mime, body: Buffer.from(r.data) } };
+  return { [RAW]: { type: r.mime, body: imgBytes(r.data) } };
 }
 // 附件（发票、小票照片）：存在 images 表，id = bx_报销单id_序号，随备份一起走
 function addExpenseImage(ctx, id) {
@@ -3281,7 +3329,7 @@ function getExpenseImage(ctx, id, k) {
   const o = expGet(ctx, id);
   if (!(o.imgs || []).includes(k)) fail('附件不存在', 404);
   const r = db.prepare('SELECT mime, data FROM images WHERE id = ?').get(`bx_${o.id}_${k}`) || fail('附件不存在', 404);
-  return { [RAW]: { type: r.mime, body: Buffer.from(r.data) } };
+  return { [RAW]: { type: r.mime, body: imgBytes(r.data) } };
 }
 // 付款回单：付款后由财务上传，和发票 / 小票附件分开，打印时单独带出
 function addExpensePayImage(ctx, id) {
@@ -3313,12 +3361,23 @@ function getExpensePayImage(ctx, id, k) {
   const o = expGet(ctx, id);
   if (!(o.payImgs || []).includes(k)) fail('付款回单不存在', 404);
   const r = db.prepare('SELECT mime, data FROM images WHERE id = ?').get(`py_${o.id}_${k}`) || fail('付款回单不存在', 404);
-  return { [RAW]: { type: r.mime, body: Buffer.from(r.data) } };
+  return { [RAW]: { type: r.mime, body: imgBytes(r.data) } };
 }
 function backup() {
   const data = {};
   COLS.forEach(c => { data[c] = list(c); });
-  data.images = db.prepare('SELECT id, mime, data FROM images').all().map(r => ({ id: r.id, mime: r.mime, data: Buffer.from(r.data).toString('base64') }));
+  // 图片统一转成 base64 字符串再放进 data.images。
+  //
+  // ⚠ 这里以前是 `Buffer.from(r.data).toString('base64')`。服务器版没问题
+  //   （r.data 是 Node Buffer），但单机版（src/local/server-local.js 也是从这段
+  //   切出来的）跑在浏览器里：SQL 兼容层把「写入时的那个 Uint8Array」原样存着，
+  //   Buffer.from(Uint8Array) 在 shim 里会包一层，toString('base64') 只是碰巧能过；
+  //   而一旦这一行拿到的不是 Uint8Array 实例（比如 IndexedDB 读回来的普通对象），
+  //   就会静默变成空串 —— 备份里「有 img 字段、没有图片内容」。
+  //   统一走 imgToB64()：认识 Buffer / Uint8Array / base64 字符串三种形态。
+  data.images = db.prepare('SELECT id, mime, data FROM images').all()
+    .map(r => ({ id: r.id, mime: r.mime, data: imgToB64(r.data) }))
+    .filter(r => r.data);
   // 备份只带业务数据，不带账号密码（users / roles / sessions）。
   // 还原后沿用本机现有的账号，不用处理密码哈希算法差异，换设备也不会有登录问题。
   return { app: 'XERP', version: VERSION, exportedAt: new Date().toISOString(), settings: getMeta('settings', {}), counters: getMeta('counters', {}), data };

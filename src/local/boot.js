@@ -303,9 +303,21 @@
     const meta = {};
     for (const [k, v] of db.meta) meta[k] = JSON.parse(v);
     // sql 只导出业务表，敏感表清空（保留 key 结构，导入端不用处理缺字段）
+    // ⚠ images 必须偏离原样，把 data 转成 base64：
+    //   sqlTables.images 里 data 是 Buffer/Uint8Array（sqlshim 原样存进去的），
+    //   直接 JSON 出来是 {"0":255,"1":216,...}，导出的文件几百 MB 且再也还原不回图片。
+    //   这里转成 base64 字符串，和服务器版 backup() 的形状完全一致。
     const sql = {};
     for (const [t, rows] of Object.entries(db.sqlTables || {})) {
-      sql[t] = SENSITIVE_TABLES.includes(t) ? [] : (rows || []);
+      if (SENSITIVE_TABLES.includes(t)) { sql[t] = []; continue; }
+      if (t === 'images') {
+        sql[t] = (rows || []).map(i => {
+          const r = normImgRow(i);
+          return r ? { id: r.id, mime: r.mime, data: r.data, updated_at: r.updated_at } : null;
+        }).filter(Boolean);
+        continue;
+      }
+      sql[t] = rows || [];
     }
     return {
       app: 'XLerp-Local',
@@ -316,6 +328,33 @@
       sql,
       layers: db.layers,
     };
+  }
+
+  /**
+   * 把备份里的一条图片记录规范成 sqlTables.images 的形状 { id, mime, data, updated_at }，data 统一为 base64。
+   *
+   * 三种输入都要认：
+   *   1) 本机单机版导出的：data 已经是 base64 字符串
+   *   2) 喂进来的服务器版包（/api/backup、WebDAV 全量包）：data 是 base64 字符串
+   *   3) 从 IndexedDB 直读或旧包：data 是 Uint8Array / XBuffer（有 __bytes）
+   * 识别不出来的一律丢弃 —— 宁可少一张图，也不要把一坨 [object Object]
+   * 塞进 images 表，让 imgBlobUrl() 拿到非法 Blob（那就是「显示不出来」）。
+   */
+  function normImgRow(i) {
+    if (!i || typeof i.id !== 'string' || !i.id) return null;
+    let data = i.data;
+    if (data && typeof data === 'object') {
+      const bytes = data.__bytes || (typeof Uint8Array !== 'undefined' && data instanceof Uint8Array ? data : null);
+      if (!bytes) return null;
+      let s = '';
+      for (let n = 0; n < bytes.length; n++) s += String.fromCharCode(bytes[n]);
+      data = btoa(s);
+    }
+    if (typeof data !== 'string' || !data) return null;
+    // mime 白名单：和 server.js 的 IMG_TYPES 一致，写错的话 <img> 也认不出来
+    let mime = typeof i.mime === 'string' ? i.mime : '';
+    if (!/^image[/](jpeg|png|webp)$/.test(mime)) mime = 'image/jpeg';
+    return { id: i.id, mime, data, updated_at: i.updated_at || new Date().toISOString() };
   }
 
   async function importData(json) {
@@ -358,10 +397,26 @@
       }
       return out;
     };
+    // ⚠ 图片必须单独取出来，不能让下面的 Object.entries(rows) 循环吞掉。
+    //
+    // 服务器版 backup() 把图片放在 data.images 里，形状是
+    //     [{ id:'ob_sales_123_abc', mime:'image/jpeg', data:'<base64>' }, ...]
+    // 而单机版的图片存在 sqlTables.images，形状是
+    //     [{ id, mime, data:<XBuffer/XUint8Array>, updated_at }]
+    // （sqlshim 会原样返回建表时 run 进去的那个 Buffer 对象，从没转成 base64）。
+    //
+    // 原来的写法把 data.images 当成业务表走了一遍 mem 循环：id 在、mime 在，但
+    // 「data」这个字段指向的是一个 Uint8Array，JSON.stringify 之后变成
+    // {"0":255,"1":216,...} 这么大一坨，而且重新打开 App 时又会变成一个普通对象。
+    // 前端 imgBlobUrl() 拿到的就是「不是图片的字节」，于是
+    // 「还原成功、商品图和票据影像全部显示不出来」（2026-12-08 手机单机版反馈）。
+    const imgRows = Array.isArray(rows.images) ? rows.images : [];
+    const imgIds = new Set();
     db.mem.clear();
     db.meta.clear();
     db.layers = [];
     for (const [col, list] of Object.entries(rows)) {
+      if (col === 'images') continue;          // 图片不是业务表，走下面的 sqlTables.images
       if (!Array.isArray(list)) continue;
       const m = new Map();
       let rid = 1;
@@ -417,8 +472,78 @@
     restoreArr('users', savedUsers);
     restoreArr('sessions', savedSessions);
     if (savedRoles.length) restoreArr('roles', savedRoles);
+    // 图片表：用备份里的图整体替换。
+    //
+    // 单机备份（app:'XLerp-Local'）的图在 j.sql.images 里，已经在上面的 sql 循环里
+    // 原地替换过了（那里会把 data 规范成 base64）；
+    // 服务器备份（app:'XERP'）的图在 data.images 里，在这里落到 sqlTables.images。
+    //
+    // ⚠ 只认「真有图」的包：data.images 是空数组时不能拿来清本机的图。
+    //   跨端还原最怕的就是「还原一下，图片全没了」——空数组的语义是
+    //   「这份包没带图」，不是「这台机器该把图删掉」。
+    if (imgRows.length) {
+      const arr = db.sqlTables.images;
+      if (Array.isArray(arr)) arr.length = 0;
+      else db.sqlTables.images = [];
+      for (const i of imgRows) {
+        const row = normImgRow(i);
+        if (row) { imgIds.add(row.id); db.sqlTables.images.push(row); }
+      }
+    }
+    for (const i of db.sqlTables.images || []) if (i && i.id) imgIds.add(i.id);
+    // 业务对象上的 imgs 数组可能还指着一张备份里没有的图（那个文件早被删了）。
+    // 留着的话详情页会渲染一个永远 404 的缩略图，看着像「图片丢了」；
+    // 顺手剔掉，让界面和数据一致。
+    if (imgIds.size) {
+      for (const [col, m] of db.mem) {
+        for (const rec of m.values()) {
+          let o;
+          try { o = JSON.parse(rec.data); } catch (e) { continue; }
+          if (!o || !Array.isArray(o.imgs) || !o.imgs.length) continue;
+          const keep = o.imgs.filter(k => imgIds.has(imgKeyOf(col, o.id, k)));
+          if (keep.length === o.imgs.length) continue;
+          o.imgs = keep;
+          rec.data = JSON.stringify(o);
+        }
+      }
+    }
     await db.flush();
     return true;
+  }
+
+  /**
+   * 把备份里的一条图片记录规范成 sqlTables.images 的形状 { id, mime, data, updated_at }，data 统一为 base64。
+   *
+   * 三种输入都要认：
+   *   1) 本机单机版导出的：data 已经是 base64 字符串
+   *   2) 喂进来的服务器版包（/api/backup、WebDAV 全量包）：data 是 base64 字符串
+   *   3) 从 IndexedDB 直读或旧包：data 是 Uint8Array / XBuffer（有 __bytes）
+   * 识别不出来的一律丢弃 —— 宁可少一张图，也不要把一坨 [object Object]
+   * 塞进 images 表，让 imgBlobUrl() 拿到非法 Blob（那就是「显示不出来」）。
+   */
+  function normImgRow(i) {
+    if (!i || typeof i.id !== 'string' || !i.id) return null;
+    let data = i.data;
+    if (data && typeof data === 'object') {
+      const bytes = data.__bytes || (typeof Uint8Array !== 'undefined' && data instanceof Uint8Array ? data : null);
+      if (!bytes) return null;
+      let s = '';
+      for (let n = 0; n < bytes.length; n++) s += String.fromCharCode(bytes[n]);
+      data = btoa(s);
+    }
+    if (typeof data !== 'string' || !data) return null;
+    // mime 白名单：和 server.js 的 IMG_TYPES 一致，写错的话 <img> 也认不出来
+    let mime = typeof i.mime === 'string' ? i.mime : '';
+    if (!/^image[/](jpeg|png|webp)$/.test(mime)) mime = 'image/jpeg';
+    return { id: i.id, mime, data, updated_at: i.updated_at || new Date().toISOString() };
+  }
+
+  /** 业务对象上 imgs 里存的 key → images 表里的 id（和 server.js 同一套命名） */
+  function imgKeyOf(col, oid, k) {
+    const C = { sales: 'sales', salesReturn: 'salesReturns', purchase: 'purchases', purchaseReturn: 'purchaseReturns', finance: 'finance' };
+    const c = C[col] || col;
+    if (col === 'expenses') return 'bx_' + oid + '_' + k;
+    return 'ob_' + c + '_' + oid + '_' + k;
   }
 
   window.XerpLocalMode = {
