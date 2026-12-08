@@ -71,6 +71,17 @@ if (typeof window.Buffer === 'undefined') {
     if (input instanceof Uint8Array || Array.isArray(input)) {
       return wrap(new Uint8Array(input));
     }
+    // 已经是 XBuffer（带 __bytes）的：取出底层字节再包一次。
+    // 少了这一条，`Buffer.from(buf).toString('base64')` 会掉到最后那行
+    // 「返回 0 长度」的分支 —— 导出的备份里图片 data 全是空字符串，
+    // 还原回来自然是「有 img 字段、没图片内容」（2026-12-08 反馈：
+    // 备份→还原几次之后商品图就没了，根因就在这）。
+    if (input && input.__bytes) {
+      const src = input.__bytes;
+      const out = new Uint8Array(src.length);
+      out.set(src);
+      return wrap(out);
+    }
     if (input && typeof input === 'object' && input.type === 'Buffer' && Array.isArray(input.data)) {
       return Object.assign(new Uint8Array(input.data), { __buf: true });
     }
@@ -107,12 +118,42 @@ if (typeof window.Buffer === 'undefined') {
   XBuffer.prototype.slice = function (a, b) {
     return Object.assign(this.__bytes.slice(a, b), { __buf: true });
   };
-  XBuffer.prototype.toString = function (enc) {
+  XBuffer.prototype.toString = function (enc, start, end) {
     const b = this.__bytes;
-    if (enc === 'hex') return [...b].map(x => x.toString(16).padStart(2, '0')).join('');
-    if (enc === 'base64') return btoa(String.fromCharCode.apply(null, b));
-    if (enc === 'latin1' || enc === 'binary') return String.fromCharCode.apply(null, b);
-    return new TextDecoder().decode(b);
+    // 支持 toString('latin1', 0, 4) 这种带区间形式 —— imgMime() 判断 WebP 就是这么调的
+    const part = (start === undefined && end === undefined) ? b : b.subarray(start || 0, end === undefined ? b.length : end);
+    if (enc === 'hex') return [...part].map(x => x.toString(16).padStart(2, '0')).join('');
+    if (enc === 'base64') return btoa(String.fromCharCode.apply(null, part));
+    if (enc === 'latin1' || enc === 'binary') return String.fromCharCode.apply(null, part);
+    return new TextDecoder().decode(part);
+  };
+  /**
+   * readUInt32BE / readUInt16BE / readUInt8 —— 浏览器里没有 Node 的 Buffer，
+   * 而 server.js 的 imgMime() 用它们识别 PNG 文件头：
+   *     b.readUInt32BE(0) === 0x89504e47 && b.readUInt32BE(4) === 0x0d0a1a0a
+   * 少了这几个方法，手机端上传图片会报
+   *     b.readUInt32BE is not a function
+   * 前端只看到「保存成功」，实际一张图都没存（2026-12-08 真机反馈）。
+   */
+  function readUInt(bytes, offset, size) {
+    let n = 0;
+    for (let i = 0; i < size; i++) n = n * 256 + (bytes[offset + i] || 0);
+    return n;
+  }
+  XBuffer.prototype.readUInt32BE = function (offset) { return readUInt(this.__bytes, offset || 0, 4); };
+  XBuffer.prototype.readUInt16BE = function (offset) { return readUInt(this.__bytes, offset || 0, 2); };
+  XBuffer.prototype.readUInt8 = function (offset) { return this.__bytes[offset || 0] || 0; };
+  XBuffer.prototype.readUIntLE = function (offset, size) {
+    let n = 0;
+    for (let i = (size || 1) - 1; i >= 0; i--) n = n * 256 + (this.__bytes[(offset || 0) + i] || 0);
+    return n;
+  };
+  XBuffer.prototype.readUInt32LE = function (offset) { return this.readUIntLE(offset, 4); };
+  XBuffer.prototype.equals = function (other) {
+    const a = this.__bytes, b = other && other.__bytes ? other.__bytes : other;
+    if (!b || a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+    return true;
   };
   // Uint8Array 上也补 slice 的 __buf 标记（xlsx 对 Uint8Array 直接用 slice）
   const origSlice = Uint8Array.prototype.slice;

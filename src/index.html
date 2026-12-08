@@ -5276,13 +5276,26 @@ const closePicker = () => { const m = $('#pickMask'); if (m) { m.remove(); retur
 /* ---------- 商品图片：<img data-pimg> 由下面的观察器带着登录凭证去取，缓存成 blob 地址；p.img 是版本号，换图后自动刷新 ---------- */
 const PIMG = new Map();
 const pimg = (p, size = 36, view = true) => p && p.img ? `<img class="pimg" data-pimg="${p.id}" data-v="${esc(p.img)}" width="${size}" height="${size}" alt=""${view ? ` data-act="imgView" data-id="${p.id}" title="查看图片"` : ''}>` : '';
+/**
+ * 取一张图片的 objectURL。
+ * 服务器模式走 fetch（需要 Bearer token）；单机模式没有 HTTP 服务，
+ * 走 dispatch 拿 {__raw:{body:Blob}}，直接 createObjectURL。
+ * 所有二进制接口（商品图 / 单据影像 / 报销附件 / 付款回单）都从这里取，
+ * 别再各自写 fetch —— 单机版会全部失败，表现为「上传成功但图片空白」。
+ */
+async function imgBlobUrl(path) {
+  if (window.XerpLocalMode && window.XerpLocalMode.isLocal()) {
+    const out = await window.XerpLocalMode.localApi('GET', path);
+    if (!out || !out.__raw || !out.__raw.body) throw new Error('no image');
+    return URL.createObjectURL(out.__raw.body);
+  }
+  const t = LS.get('token'), r = await fetch(path, { headers: t ? { Authorization: 'Bearer ' + t } : {} });
+  if (!r.ok) throw new Error(r.status);
+  return URL.createObjectURL(await r.blob());
+}
 async function loadPimg(el) {
   const key = el.dataset.pimg + ':' + el.dataset.v; el.dataset.loading = '1';
-  if (!PIMG.has(key)) PIMG.set(key, (async () => {
-    const t = LS.get('token'), r = await fetch('/api/products/' + encodeURIComponent(el.dataset.pimg) + '/image', {headers:t ? {Authorization:'Bearer ' + t} : {}});
-    if (!r.ok) throw new Error(r.status);
-    return URL.createObjectURL(await r.blob());
-  })());
+  if (!PIMG.has(key)) PIMG.set(key, imgBlobUrl('/api/products/' + encodeURIComponent(el.dataset.pimg) + '/image'));
   try { el.src = await PIMG.get(key); } catch (e) { PIMG.delete(key); el.classList.add('broken'); }
 }
 new MutationObserver(ms => { for (const m of ms) for (const n of m.addedNodes) if (n.nodeType === 1) (n.matches('img[data-pimg]') ? [n] : n.querySelectorAll('img[data-pimg]')).forEach(el => { if (!el.dataset.loading) loadPimg(el); }); })
@@ -5311,9 +5324,8 @@ function loadOimg(el) {
   el.dataset.loading = '1';
   const [kind, oid, k] = key.split('|');
   if (!OIMG.has(key)) OIMG.set(key, (async () => {
-    const t = LS.get('token'), r = await fetch('/api/orderimg/' + encodeURIComponent(kind) + '/' + encodeURIComponent(oid) + '/' + encodeURIComponent(k), { headers: t ? { Authorization: 'Bearer ' + t } : {} });
-    if (!r.ok) throw new Error(r.status);
-    return URL.createObjectURL(await r.blob());
+    // 单机模式没有 HTTP 服务，必须走 dispatch 拿 __raw（见 imgBlobUrl）
+    return await imgBlobUrl('/api/orderimg/' + encodeURIComponent(kind) + '/' + encodeURIComponent(oid) + '/' + encodeURIComponent(k));
   })());
   OIMG.get(key).then(u => { el.src = u; }).catch(() => { OIMG.delete(key); el.classList.add('broken'); });
 }
@@ -5356,9 +5368,7 @@ async function obViewImg(ref) {
   const [kind, oid, k] = s.split('|');
   if (!kind || !oid || !k) return;
   try {
-    const t = LS.get('token'), r = await fetch('/api/orderimg/' + encodeURIComponent(kind) + '/' + encodeURIComponent(oid) + '/' + encodeURIComponent(k), { headers: t ? { Authorization: 'Bearer ' + t } : {} });
-    if (!r.ok) throw new Error('HTTP ' + r.status);
-    obImgBig(URL.createObjectURL(await r.blob()), s, true);
+    obImgBig(await imgBlobUrl('/api/orderimg/' + encodeURIComponent(kind) + '/' + encodeURIComponent(oid) + '/' + encodeURIComponent(k)), s, true);
   } catch (e) { toast('图片读取失败（' + e.message + '）', 'error'); }
 }
 function obConfirm(msg, onOk) {
@@ -16187,16 +16197,15 @@ function expModal(id) {
 async function loadXimgs(root) {
   for (const el of root.querySelectorAll('img[data-ximg]')) {
     if (el.dataset.done) continue; el.dataset.done = '1';
-    try { const t = LS.get('token'), r = await fetch('/api/expenses/' + el.dataset.ximg.split('/').map(encodeURIComponent).join('/images/'), {headers:t ? {Authorization:'Bearer ' + t} : {}});
-      if (!r.ok) throw new Error(r.status); el.src = URL.createObjectURL(await r.blob()); } catch (e) { el.classList.add('broken'); }
+    // 单机模式没有 HTTP 服务，必须走 dispatch 拿 __raw（见 imgBlobUrl）
+    try { el.src = await imgBlobUrl('/api/expenses/' + el.dataset.ximg.split('/').map(encodeURIComponent).join('/images/')); } catch (e) { el.classList.add('broken'); }
   }
 }
 async function loadPayXimgs(root) {
   for (const el of root.querySelectorAll('img[data-pximg]')) {
     if (el.dataset.done) continue; el.dataset.done = '1';
     try {
-      const t = LS.get('token'), r = await fetch('/api/expenses/' + el.dataset.pximg.split('/').map(encodeURIComponent).join('/payimages/'), { headers: t ? { Authorization: 'Bearer ' + t } : {} });
-      if (!r.ok) throw new Error(r.status); el.src = URL.createObjectURL(await r.blob());
+      el.src = await imgBlobUrl('/api/expenses/' + el.dataset.pximg.split('/').map(encodeURIComponent).join('/payimages/'));
     } catch (e) { el.classList.add('broken'); }
   }
 }
@@ -17667,7 +17676,7 @@ const A = {
   davFilesM: () => {
     const M = window.__davMobile, D = M && M.D;
     if (!D) return;
-    if (!ui.davF) ui.davF = { range: 'd7', page: 1, sel: {}, q: '' };
+    if (!ui.davF) ui.davF = { range: 'd0', page: 1, sel: {}, q: '' };
     const F = ui.davF;
     const all = (D.files || []).slice().sort((a, b) => String(b.name).localeCompare(String(a.name)));
 
@@ -17687,8 +17696,8 @@ const A = {
     const RANGES = [
       ['d0', '今天', 1], ['d3', '近3天', 3], ['d7', '近7天', 7], ['d10', '近10天', 10], ['all', '全部', 0],
     ];
-    const curRange = F.range || 'd7';
-    const days = (RANGES.find(r => r[0] === curRange) || RANGES[2])[2];
+    const curRange = F.range || 'd0';
+    const days = (RANGES.find(r => r[0] === curRange) || RANGES[0])[2];
     let list = all;
     if (days > 0) {
       const from = new Date();
@@ -17805,22 +17814,47 @@ const A = {
         </div>
       </div>` : ''}
     </div>`;
+    // 每次进这个页面（以及切筛选 / 翻页）都回到最顶部。
+    // 之前重进时页面停在浏览器上次的滚动位置，一打开就是半截列表，
+    // 看不到标题栏和「共 N 个 / 时间筛选」那一行，容易以为页面错了。
+    //
+    // ⚠ 单机版 rAF 一次就够；服务器模式不行 —— render() 之后还有一次异步的
+    //   reload()（拉 DAV.files），它回来会再画一遍并恢复滚动位置，
+    //   把这里的复位冲掉。所以改成「连续几帧都压一次」，覆盖异步重绘。
+    //   90ms 之内压 6 次，代价可以忽略，但能盖住 reload 回来的那个时机。
+    const pinTop = () => {
+      try {
+        window.scrollTo(0, 0);
+        document.documentElement.scrollTop = 0;
+        document.body.scrollTop = 0;
+        const v = document.getElementById('view');
+        if (v) v.scrollTop = 0;
+        const b = document.querySelector('.zhj-page.zhj-dav');
+        if (b && b.scrollTop) b.scrollTop = 0;
+      } catch (e) {}
+    };
+    pinTop();
+    requestAnimationFrame(() => {
+      pinTop();
+      requestAnimationFrame(pinTop);
+    });
+    [0, 40, 90, 160, 260, 400].forEach(ms => setTimeout(pinTop, ms));
   },
   // 切换时间范围：重置分页和选择
   davRange: id => {
-    if (!ui.davF) ui.davF = { range: 'd7', page: 1, sel: {} };
+    if (!ui.davF) ui.davF = { range: 'd0', page: 1, sel: {} };
     ui.davF.range = id; ui.davF.page = 1; ui.davF.sel = {};
     A.davFilesM();
   },
   // 继续加载下一页
   davMorePage: () => {
-    if (!ui.davF) ui.davF = { range: 'd7', page: 1, sel: {} };
+    if (!ui.davF) ui.davF = { range: 'd0', page: 1, sel: {} };
     ui.davF.page = (ui.davF.page || 1) + 1;
     A.davFilesM();
   },
   // 勾选 / 取消勾选
   davPick: id => {
-    if (!ui.davF) ui.davF = { range: 'd7', page: 1, sel: {} };
+    if (!ui.davF) ui.davF = { range: 'd0', page: 1, sel: {} };
     if (!ui.davF.sel) ui.davF.sel = {};
     if (ui.davF.sel[id]) delete ui.davF.sel[id];
     else ui.davF.sel[id] = 1;
@@ -17830,12 +17864,12 @@ const A = {
   davSelAll: () => {
     const M = window.__davMobile, D = M && M.D;
     if (!D) return;
-    if (!ui.davF) ui.davF = { range: 'd7', page: 1, sel: {} };
+    if (!ui.davF) ui.davF = { range: 'd0', page: 1, sel: {} };
     const all = (D.files || []).slice().sort((a, b) => String(b.name).localeCompare(String(a.name)));
     const p2 = n => String(n).padStart(2, '0');
     const dayStr = d => `${d.getFullYear()}${p2(d.getMonth() + 1)}${p2(d.getDate())}`;
     const fileDay = f => { const m = /(\d{8})-\d{6}/.exec(String(f.name)); return m ? m[1] : ''; };
-    const days = ({ d0: 1, d3: 3, d7: 7, d10: 10, all: 0 })[ui.davF.range || 'd7'];
+    const days = ({ d0: 1, d3: 3, d7: 7, d10: 10, all: 0 })[ui.davF.range || 'd0'];
     let list = all;
     if (days > 0) {
       const from = new Date(); from.setDate(from.getDate() - (days - 1));

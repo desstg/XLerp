@@ -342,6 +342,21 @@ async function xerpDispatch(method, url, body, token) {
 
   try {
     const out = hit.handler(ctx);
+    // 二进制响应（商品图 / 单据影像 / 报销附件 / 运单标签）：路由返回
+    //   { [RAW]: { type, body } }
+    // 服务器版由 send() 直接写 socket，单机版没有 HTTP 层，必须在这里转成
+    //   { __raw: { type, body: Blob } }
+    // 交给前端去 URL.createObjectURL。
+    // 少这一步的话，返回值是「只有 Symbol 键的对象」，JS 里 Object.keys() 为空，
+    // 前端拿到 {}，图片就永远显示不出来（2026-12-08 真机反馈）。
+    if (out && typeof out === 'object' && out[RAW]) {
+      const raw = out[RAW];
+      const bytes = raw.body;
+      const arr = bytes && bytes.__bytes ? new Uint8Array(bytes.__bytes)
+        : (bytes instanceof Uint8Array ? bytes
+          : (ArrayBuffer.isView(bytes) ? new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength) : new Uint8Array(bytes || [])));
+      return { __raw: { type: raw.type || 'application/octet-stream', body: new Blob([arr], { type: raw.type || 'application/octet-stream' }) } };
+    }
     return out === undefined ? {} : out;
   } catch (e) {
     if (!e.status) e.status = 400;

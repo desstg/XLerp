@@ -29,10 +29,52 @@ class SqlDb {
     this.tables = store.sqlTables;      // { users: [], sessions: [], roles: [], images: [], audit: [] }
   }
 
-  /** 表不存在就建 */
+  /**
+   * 表不存在就建。
+   *
+   * ⚠ `docs` 是特例：服务器版里所有业务数据（商品/单据/客户…）都存在 SQLite 的
+   *   docs 表（col + id + data 三列），单机版则是存在 LocalDB.mem 里，
+   *   sqlTables 没有 docs 这张表。直接 this.t('docs') 会建出一个空数组，
+   *   于是 `select data from docs where col=? and id=?` 永远查不到东西 ——
+   *   表现就是「单据不存在」「上传票据影像失败」（2026-12-08 真机反馈）。
+   *
+   *   这里把 docs 做成 mem 的只读投影：每次访问时按当前 mem 内容重新生成一份
+   *   { col, id, data } 行。写入（UPDATE docs ...）也会被同步回 mem ——
+   *   见 run() 里对 docs 的特殊处理。
+   */
   t(name) {
+    if (name === 'docs') return this._docsView();
     if (!this.tables[name]) this.tables[name] = [];
     return this.tables[name];
+  }
+
+  /** 把 LocalDB.mem（col -> Map(id -> {data})）投影成 docs 行数组 */
+  _docsView() {
+    const mem = this.store && this.store.mem;
+    const rows = [];
+    if (mem && typeof mem.forEach === 'function') {
+      mem.forEach((colMap, col) => {
+        if (!colMap || typeof colMap.forEach !== 'function') return;
+        colMap.forEach(rec => {
+          rows.push({ col, id: rec.id, data: rec.data, updated_at: rec.updated_at || '' });
+        });
+      });
+    }
+    // 写入端（UPDATE docs SET data=? ...）需要能读回改后的对象，
+    // 但投影是只读快照。为了让「改完再查」拿到新值，写操作直接落到 mem（见 run）。
+    return rows;
+  }
+
+  /** 把 docs 的一行写回 LocalDB.mem */
+  _writeDocRow(row) {
+    const mem = this.store && this.store.mem;
+    if (!mem || !row || !row.col || !row.id) return false;
+    let colMap = mem.get(row.col);
+    if (!colMap) { colMap = new Map(); mem.set(row.col, colMap); }
+    const old = colMap.get(String(row.id));
+    colMap.set(String(row.id), { col: row.col, id: String(row.id), rowid: old ? old.rowid : (this.store.rowidSeq++), data: row.data });
+    this.store.markDirty && this.store.markDirty();
+    return true;
   }
 
   changed() { this.store.changed(); }
@@ -102,17 +144,17 @@ class SqlDb {
     const fns = parts.map(p => {
       const t = p.trim();
       let m;
-      if ((m = /^(\w+) IS NULL$/i.exec(t))) { const k = m[1]; return row => row[k] == null; }
-      if ((m = /^(\w+) IS NOT NULL$/i.exec(t))) { const k = m[1]; return row => row[k] != null; }
-      if ((m = /^(\w+) <> \?$/i.exec(t))) { const k = m[1], v = params[i++]; return row => row[k] !== v; }
-      if ((m = /^(\w+) = \?$/i.exec(t))) { const k = m[1], v = params[i++]; return row => row[k] === v; }
-      if ((m = /^(\w+) < \?$/i.exec(t))) { const k = m[1], v = params[i++]; return row => row[k] < v; }
-      if ((m = /^(\w+) > \?$/i.exec(t))) { const k = m[1], v = params[i++]; return row => row[k] > v; }
-      if ((m = /^(\w+) = '([^']*)'$/i.exec(t))) { const k = m[1], v = m[2]; return row => row[k] === v; }
-      if ((m = /^(\w+) <> '([^']*)'$/i.exec(t))) { const k = m[1], v = m[2]; return row => row[k] !== v; }
+      if ((m = /^(\w+)\s+IS\s+NULL$/i.exec(t))) { const k = m[1]; return row => row[k] == null; }
+      if ((m = /^(\w+)\s+IS\s+NOT\s+NULL$/i.exec(t))) { const k = m[1]; return row => row[k] != null; }
+      if ((m = /^(\w+)\s*<>\s*\?$/i.exec(t))) { const k = m[1], v = params[i++]; return row => row[k] !== v; }
+      if ((m = /^(\w+)\s*=\s*\?$/i.exec(t))) { const k = m[1], v = params[i++]; return row => row[k] === v; }
+      if ((m = /^(\w+)\s*<\s*\?$/i.exec(t))) { const k = m[1], v = params[i++]; return row => row[k] < v; }
+      if ((m = /^(\w+)\s*>\s*\?$/i.exec(t))) { const k = m[1], v = params[i++]; return row => row[k] > v; }
+      if ((m = /^(\w+)\s*=\s*'([^']*)'$/i.exec(t))) { const k = m[1], v = m[2]; return row => row[k] === v; }
+      if ((m = /^(\w+)\s*<>\s*'([^']*)'$/i.exec(t))) { const k = m[1], v = m[2]; return row => row[k] !== v; }
       // 列 = 数字字面量，如 disabled = 0 / builtin = 1
-      if ((m = /^(\w+) = (-?\d+(?:\.\d+)?)$/i.exec(t))) { const k = m[1], v = Number(m[2]); return row => Number(row[k]) === v; }
-      if ((m = /^(\w+) <> (-?\d+(?:\.\d+)?)$/i.exec(t))) { const k = m[1], v = Number(m[2]); return row => Number(row[k]) !== v; }
+      if ((m = /^(\w+)\s*=\s*(-?\d+(?:\.\d+)?)$/i.exec(t))) { const k = m[1], v = Number(m[2]); return row => Number(row[k]) === v; }
+      if ((m = /^(\w+)\s*<>\s*(-?\d+(?:\.\d+)?)$/i.exec(t))) { const k = m[1], v = Number(m[2]); return row => Number(row[k]) !== v; }
       // 形如 role <> 'admin' AND disabled = 0 已被 split 处理；这里兜不住就报错
       throw new Error('WHERE 条件不支持：' + t);
     });
@@ -225,6 +267,12 @@ class SqlDb {
       };
       const def = DEFAULTS[q.table] || {};
       for (const k of Object.keys(def)) if (row[k] === undefined) row[k] = def[k];
+      // docs 是 mem 的投影，INSERT 要直接落回 mem
+      if (q.table === 'docs') {
+        this._writeDocRow(row);
+        this.changed();
+        return { changes: 1 };
+      }
       // 主键去重（INSERT OR REPLACE 语义）
       const key = cols.includes('id') ? 'id' : cols.includes('token') ? 'token' : null;
       if (key && q.replace) {
@@ -239,14 +287,18 @@ class SqlDb {
     if (q.kind === 'update') {
       const w = this.compileWhere(q.where, params, countParams(q.sets));
       const sets = q.sets.split(',').map(x => x.trim()).map(x => {
-        const m = /^(\w+) = (\?|'([^']*)'|-?\d+(?:\.\d+)?)$/.exec(x);
+        // 等号两边空格可选：server.js 里大量写法是 `set data=?`（无空格）
+        const m = /^(\w+)\s*=\s*(\?|'([^']*)'|-?\d+(?:\.\d+)?)$/.exec(x);
         if (!m) throw new Error('SET 不支持：' + x);
         return { col: m[1], lit: m[3] !== undefined ? m[3] : (m[2] === '?' ? undefined : Number(m[2])) };
       });
       let pi = 0;
+      // docs 是 mem 的投影（只读快照），改完后要写回 mem 才能「改完再查拿到新值」
+      const isDocs = q.table === 'docs';
       for (const row of table) {
         if (!w.fn(row)) continue;
         for (const s of sets) row[s.col] = s.lit === undefined ? params[pi++] : s.lit;
+        if (isDocs) this._writeDocRow(row);
         n++;
       }
       if (n) this.changed();
@@ -254,6 +306,21 @@ class SqlDb {
     }
 
     if (q.kind === 'delete') {
+      // docs 同理：删的是 mem 里的整条记录
+      if (q.table === 'docs') {
+        const w = this.compileWhere(q.where, params);
+        const mem = this.store && this.store.mem;
+        if (mem) {
+          mem.forEach((colMap, col) => {
+            colMap.forEach(rec => {
+              if (w.fn({ col, id: rec.id, data: rec.data })) { colMap.delete(rec.id); n++; }
+            });
+          });
+          if (n) this.store.markDirty && this.store.markDirty();
+        }
+        if (n) this.changed();
+        return { changes: n };
+      }
       const w = this.compileWhere(q.where, params);
       const keep = [];
       for (const row of table) { if (w.fn(row)) n++; else keep.push(row); }

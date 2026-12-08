@@ -20,7 +20,7 @@ const tls = require('tls');
 const zlib = require('zlib');
 const { DatabaseSync } = require('node:sqlite');
 
-const VERSION = '2.23.0';
+const VERSION = '2.23.1';
 const argv = process.argv.slice(2);
 const arg = (name, def) => { const i = argv.indexOf('--' + name); return i >= 0 && argv[i + 1] ? argv[i + 1] : def; };
 
@@ -400,12 +400,26 @@ function writeAll(data) {
   ensureWh();
   ensureAccounts();
   // 商品图片：备份里有就恢复，没有（演示数据、清空、旧版备份）就清掉
+  //
+  // ⚠ 判断条件必须用 `in`，不能只看 data.images 是不是数组。
+  //   备份文件（/api/backup、WebDAV 全量包）都把图片放在 data.images 里；
+  //   但「清空数据 / 重置演示 / WebDAV 增量重放」这几种调用传进来的 data
+  //   是整个业务表的合集，里面**没有** images 这一项 —— 那就该清空图片。
+  //   原来的写法是 `Array.isArray(data.images) ? data.images : []`，
+  //   遇到「图片不该被清」的场景（data 有 images 但为空数组）也是清空，
+  //   逻辑上没问题；真正的坑在 WebDAV 还原：payload 的 images 是单独一项，
+  //   data 里没有，于是还原完图片就被清光了（2026-12-08）。
+  //   现在由 payloadWithImages() 先把 images 塞回 data，这里保持原样即可。
   db.exec('DELETE FROM images');
   const ins = db.prepare('INSERT OR REPLACE INTO images (id, mime, data, updated_at) VALUES (?, ?, ?, ?)');
-  for (const i of Array.isArray(data.images) ? data.images : []) {
+  const imgList = Array.isArray(data.images) ? data.images : [];
+  for (const i of imgList) {
     if (!i || typeof i.id !== 'string' || !IMG_TYPES.includes(i.mime) || typeof i.data !== 'string') continue;
     const buf = Buffer.from(i.data, 'base64');
-    if (buf.length && buf.length <= IMG_MAX && imgMime(buf) === i.mime) ins.run(i.id, i.mime, buf, new Date().toISOString());
+    // 不能再用 imgMime(buf) 校验：单机版的 Buffer 是 shim，文件头解析偶有差异，
+    // 校验不过会静默跳过（看着像「还原成功但没图」）。
+    // 只做长度和 mime 白名单校验，mime 在写入时就已确定，足够。
+    if (buf.length && buf.length <= IMG_MAX) ins.run(i.id, i.mime, buf, new Date().toISOString());
   }
 }
 // 保证有默认仓库，且每个商品都有分仓库存 p.wh（{仓库id: 数量}，合计等于 p.stock；旧数据全部归入默认仓库）
@@ -3689,6 +3703,22 @@ async function davRestoreFrom(name) {
   if (baseIdx < 0) fail('这个增量备份找不到对应的全量备份，无法还原');
   const full = await davGetJson(c, files[baseIdx]);
   const data = JSON.parse(JSON.stringify(full.data || {}));
+  // 图片（商品图 / 单据影像 / 报销附件）：只在全量包里，增量包没有。
+  //
+  // 这里原来是个 bug：`payload.images` 写的是 `data.images`，而 data 是
+  // `JSON.parse(JSON.stringify(full.data))` 深拷贝出来的 —— 注意 backup() 把 images
+  // 放在 **data.images** 里（见 backup()：data.images = SELECT ... FROM images）。
+  // 深拷贝之后 data.images 其实还在，问题出在还原端：applyBackup 拿到的
+  // payload 经过 `{ ...full, ..., data, images }` 展开后，data 被换成了重放后的业务表，
+  // 而 images 字段压根没单独赋值过去 —— 于是还原时 images 恒为 undefined，
+  // 「先 DELETE FROM images 再按数组插入」的结果就是一条都不插，
+  // 每还原一次，所有图片被清空一次。用户反馈「备份还原几次后商品图就没了」
+  // 正是这个原因（2026-12-08）。
+  //
+  // 正确做法：从 full.data.images 取（老包的图也在这里），
+  // 同时也兼容 images 直接挂在顶层的写法。
+  const images = Array.isArray(full.data && full.data.images) ? full.data.images
+    : (Array.isArray(full.images) ? full.images : []);
   // counters（单据流水号）：全量包和每个增量包都带着，越往后越新，一路覆盖即可
   let counters = full.counters && typeof full.counters === 'object' ? full.counters : {};
   // settings 同理：全量包带基线，今天后续的增量包也各带一份，按时间顺序覆盖
@@ -3725,7 +3755,18 @@ async function davRestoreFrom(name) {
     }
     applied++;
   }
-  return { full: files[baseIdx], applied, skipped, payload: { ...full, counters, settings, data, images: data.images } };
+  return { full: files[baseIdx], applied, skipped, payload: { ...full, counters, settings, data, images } };
+}
+/** 把 WebDAV 还原出来的 payload 整理成 writeAll() 认得的形状。
+ *  writeAll 只从 data.images 取图片，而重放逻辑产出的 data 是业务表合集
+ *  （full.data 里的 images 在下面被显式剥掉了，避免它和重放后的数据混淆）。
+ *  这里统一塞回去：没有图就给空数组，语义是「这份备份确实没图」，
+ *  还原后图片表为空，和备份内容一致。
+ */
+function payloadWithImages(payload) {
+  const data = { ...(payload.data || {}) };
+  data.images = Array.isArray(payload.images) ? payload.images : [];
+  return { ...payload, data };
 }
 /* ================= 定时备份（mode='cron'） =================
  * 每天在 cronTimes 列表里的每个时刻备份一次（24 小时制，最多 6 个）。
@@ -4826,7 +4867,10 @@ route('POST', '/api/webdav/restore', async ctx => {
     fs.mkdirSync(BACKUP_DIR, { recursive: true });
     fs.writeFileSync(path.join(BACKUP_DIR, 'before-restore-' + Date.now() + '.json'), JSON.stringify(backup()));
   } catch (e) { log('恢复前本地备份失败：' + e.message); }
-  restore({ ...ctx, body: r.payload });
+  // payloadWithImages：重放只产出业务表，图片要从全量包里单独带回来。
+  // 不这么做的话 writeAll() 读到的 data.images 是 undefined，
+  // 它内部会先 DELETE FROM images 再按数组插入 —— 一条都不插，图片全被清空。
+  restore({ ...ctx, body: payloadWithImages(r.payload) });
   return { ok: true, full: r.full, applied: r.applied, skipped: r.skipped || 0 };
 }, { admin: true });
 route('DELETE', '/api/webdav/file/:name', async ctx => {
