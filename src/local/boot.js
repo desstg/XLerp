@@ -340,23 +340,6 @@
    * 识别不出来的一律丢弃 —— 宁可少一张图，也不要把一坨 [object Object]
    * 塞进 images 表，让 imgBlobUrl() 拿到非法 Blob（那就是「显示不出来」）。
    */
-  function normImgRow(i) {
-    if (!i || typeof i.id !== 'string' || !i.id) return null;
-    let data = i.data;
-    if (data && typeof data === 'object') {
-      const bytes = data.__bytes || (typeof Uint8Array !== 'undefined' && data instanceof Uint8Array ? data : null);
-      if (!bytes) return null;
-      let s = '';
-      for (let n = 0; n < bytes.length; n++) s += String.fromCharCode(bytes[n]);
-      data = btoa(s);
-    }
-    if (typeof data !== 'string' || !data) return null;
-    // mime 白名单：和 server.js 的 IMG_TYPES 一致，写错的话 <img> 也认不出来
-    let mime = typeof i.mime === 'string' ? i.mime : '';
-    if (!/^image[/](jpeg|png|webp)$/.test(mime)) mime = 'image/jpeg';
-    return { id: i.id, mime, data, updated_at: i.updated_at || new Date().toISOString() };
-  }
-
   async function importData(json) {
     const db = window.__xerpDB;
     const j = typeof json === 'string' ? JSON.parse(json) : json;
@@ -507,7 +490,29 @@
         }
       }
     }
-    await db.flush();
+    // 落盘 + 回读校验。
+    //
+    // 2026-12-08 真机事故：用户导入后图片能看，杀掉 App 重开就没了。
+    // 根因是 flush() 在某些情况下会「静默失败」（idb 没开、事务被 abort、
+    // 配额不足……），而这里只写了 `await db.flush()`，返回值压根没看，
+    // 于是导入流程照样报「成功」。
+    //
+    // 现在必须做到「写进去 + 读得回来」才算成功：
+    //   1) flush() 返回 false → 直接抛错，让用户看到「没有存上」
+    //   2) flush 成功但回读图片条数不对 → 也抛错
+    // 宁可导入失败重试，也不能让用户以为存好了、回头发现图没了。
+    const flushOk = await db.flush();
+    if (!flushOk) {
+      throw new Error('导入的数据没能写入本机存储（' + (db.lastFlushError || '未知原因') + '）。请重试，或先清理一些空间。');
+    }
+    if (imgRows.length) {
+      const back = await db._readFresh('t_images');
+      const want = (db.sqlTables.images || []).length;
+      if (!back || back.length !== want) {
+        throw new Error('图片写入本机存储后校验不通过（应为 ' + want + ' 张，实际读到 ' +
+          (back ? back.length : 0) + ' 张）。请重试。');
+      }
+    }
     return true;
   }
 
@@ -535,10 +540,30 @@
     // mime 白名单：和 server.js 的 IMG_TYPES 一致，写错的话 <img> 也认不出来
     let mime = typeof i.mime === 'string' ? i.mime : '';
     if (!/^image[/](jpeg|png|webp)$/.test(mime)) mime = 'image/jpeg';
-    return { id: i.id, mime, data, updated_at: i.updated_at || new Date().toISOString() };
+    // ⚠ 必须返回**纯字面量对象**，只带这四个字段。
+    //
+    // 2026-12-08 真机存储诊断给出的根因：
+    //     图片写入失败：Failed to execute 'put' on 'IDBObjectStore':
+    //     [object Object] could not be cloned.
+    //
+    // 图片表里的行只要沾上「结构化克隆不了」的东西，IndexedDB 的 put() 就直接抛错。
+    // 最常见的是 Buffer 的 Proxy 包装（src/local/shim.js 里 XBuffer 返回的是
+    // new Proxy(...)，而 Proxy 永远无法被结构化克隆）。
+    //
+    // 典型链条：
+    //   1) sqlshim 把当时传进来的 Buffer 对象原样存进 images 表
+    //   2) 内存里看着正常，<img> 也能显示（imgBytes 认 __bytes）
+    //   3) flush 落盘时 put() 抛错 → 事务 abort → 图片一条都没写下去
+    //   4) 杀 App 重开 → 图片全没，界面报「这个商品没有图片」
+    //
+    // 所以这里显式只保留 id / mime / data / updated_at 四个标量字段，其余一律丢弃。
+    return {
+      id: String(i.id),
+      mime,
+      data,
+      updated_at: typeof i.updated_at === 'string' && i.updated_at ? i.updated_at : new Date().toISOString(),
+    };
   }
-
-  /** 业务对象上 imgs 里存的 key → images 表里的 id（和 server.js 同一套命名） */
   function imgKeyOf(col, oid, k) {
     const C = { sales: 'sales', salesReturn: 'salesReturns', purchase: 'purchases', purchaseReturn: 'purchaseReturns', finance: 'finance' };
     const c = C[col] || col;

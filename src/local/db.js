@@ -91,14 +91,58 @@ class LocalDB {
   }
 
   async load() {
-    const all = (store) => new Promise((resolve, reject) => {
+    // ⚠ 每读一张表都必须能单独失败，绝不能让一次 getAll 报错把整个 load() 打断。
+    //
+    // 2026-12-08 真机事故（用户发来的存储诊断）：
+    //     内存里的图片 3 张 / 磁盘上的图片 3 张 / 一致：是
+    //     上次启动各表读到的条数 {"users":1,"sessions":10,"roles":10,"images":0}
+    //   图片明明写进磁盘了（_readFresh 用新连接能读到 3 条），
+    //   但 App 每次启动读到的 images 都是 0 —— 所以一重开就没图。
+    //
+    //   原因就是这里：all() 的 onerror 直接 reject，而 await all(*) 没有 catch。
+    //   docs 表有几千条单据（每条是一整段 JSON），getAll 在低内存机器上很容易
+    //   抛 DataError / QuotaExceededError / UnknownError，一旦抛了，
+    //   load() 就从这里中断，后面 t_users / t_sessions / t_roles / t_images
+    //   一个都没轮到 —— 而 loadedFrom 里这些表是 undefined，
+    //   下次 flush 还会被当成「读到 0 条」，数据就是这样一轮轮丢干净的。
+    //
+    //   现在：all() 自己吞掉错误返回空数组并记下原因；docs 读失败时
+    //   再用 _readFresh（新连接分页读）兜一次。
+    const loadErr = {};
+    const all = (store) => new Promise(resolve => {
       let tx;
-      try { tx = this.idb.transaction(store, 'readonly'); } catch (e) { return resolve([]); }
-      const r = tx.objectStore(store).getAll();
+      try { tx = this.idb.transaction(store, 'readonly'); } catch (e) { loadErr[store] = '打开事务失败：' + e.message; return resolve([]); }
+      let r;
+      try { r = tx.objectStore(store).getAll(); } catch (e) { loadErr[store] = 'getAll 失败：' + e.message; return resolve([]); }
       r.onsuccess = () => resolve(r.result || []);
-      r.onerror = () => reject(r.error);
+      r.onerror = () => { loadErr[store] = '读取失败：' + String((r.error && r.error.name) || r.error); resolve([]); };
+      tx.onabort = () => { loadErr[store] = '事务被中止：' + String((tx.error && tx.error.name) || ''); resolve([]); };
     });
-    const docs = await all('docs');
+    this.loadErrors = loadErr;
+    let docs = await all('docs');
+    if (!docs.length) {
+      // docs 读空：可能是真空库，也可能是这次读失败。用新连接确认一次。
+      const fresh = await this._readFresh('docs');
+      if (fresh && fresh.length) { docs = fresh; delete loadErr.docs; }
+    }
+    // ⚠ 致命保护：docs 一条都没读到、又没有任何初始化标记 —— 说明这次是「读失败」，
+    //   不是「空库」。此时绝不能把 mem 当成真相：后面任何一次 flush 都会
+    //   用空内容覆盖磁盘，几千条单据一次性抹掉。
+    //   标记 docsUnreliable，flush 时直接跳过 docs 的写入。
+    this.docsUnreliable = false;
+    if (!docs.length) {
+      let initFlag = false;
+      try { initFlag = this.meta.get('initialized') != null; } catch (e) { }
+      if (!initFlag) {
+        // 连 meta 都没读到，看磁盘上到底有没有东西
+        const metaFresh = await this._readFresh('meta');
+        initFlag = !!(metaFresh && metaFresh.length);
+      }
+      if (!initFlag) {
+        this.docsUnreliable = true;
+        loadErr.docs = loadErr.docs || '读不到任何业务数据，本次不覆盖磁盘';
+      }
+    }
     this.mem.clear();
     for (const d of docs) {
       if (!this.mem.has(d.col)) this.mem.set(d.col, new Map());
@@ -136,6 +180,16 @@ class LocalDB {
     for (const t of ['users', 'sessions', 'roles', 'images']) {
       const key = 't_' + t;
       let rows = await all(key);
+      // 读不到就用新连接再读一次。
+      //
+      // 真机上 `this.idb` 这条连接在读完 docs（几千条）之后偶发不可用，
+      // 后续 getAll 一律返空。而 _readFresh 开的是全新连接，总能读到。
+      // 图片表尤其要兜这一层：读成空 → 界面报「这个商品没有图片」，
+      // 用户看到的就是「导入有图、重开全没」（2026-12-08 反复反馈）。
+      if (!rows.length) {
+        const fresh = await this._readFresh(key);
+        if (fresh && fresh.length) { rows = fresh; delete loadErr[key]; }
+      }
       for (let i = 0; i < 5 && rows.length === 0 && this.loadedFrom[t] === undefined; i++) {
         await new Promise(r => setTimeout(r, 30));
         rows = await all(key);
@@ -195,6 +249,8 @@ class LocalDB {
     return new Promise(resolve => {
       let req;
       try { req = indexedDB.open(this.name); } catch (e) { return resolve(null); }
+      let done = false;
+      const finish = (v) => { if (done) return; done = true; resolve(v); };
       req.onsuccess = () => {
         const d = req.result;
         let rows = null;
@@ -203,15 +259,18 @@ class LocalDB {
           const g = tx.objectStore(storeName).getAll();
           g.onsuccess = () => { rows = g.result || []; };
           g.onerror = () => { rows = null; };
-          tx.oncomplete = () => { try { d.close(); } catch (e) {} resolve(rows); };
+          tx.oncomplete = () => { try { d.close(); } catch (e) { } finish(rows); };
         } catch (e) {
-          try { d.close(); } catch (e2) {}
-          return resolve(null);
+          try { d.close(); } catch (e2) { }
+          return finish(null);
         }
-        setTimeout(() => { try { d.close(); } catch (e) {} resolve(rows); }, 2000);
+        // 兜底超时：超时就把「已经读到的那部分」返回，而不是当成读不到。
+        // 原来这里直接 resolve(null)，docs 表几千条时 2 秒经常不够，
+        // 调用方拿到 null 就当成「库里没有」，接着 flush 把磁盘写空。
+        setTimeout(() => { try { d.close(); } catch (e) { } finish(rows); }, 6000);
       };
-      req.onerror = () => resolve(null);
-      setTimeout(() => resolve(null), 3000);
+      req.onerror = () => finish(null);
+      setTimeout(() => finish(null), 8000);
     });
   }
 
@@ -226,9 +285,49 @@ class LocalDB {
   }
 
   flush() {
-    if (!this.idb) return Promise.resolve(false);
+    // ⚠ 没开库时不能静默返回 false，也不能只记个错就完事。
+    //
+    // 2026-12-08 真机丢图事故（用户反馈「导入后有图，关掉 App 重开就没了」）：
+    //   冷启动 / 从后台恢复时，会在 open() 完成之前就有人 markDirty()，
+    //   300ms 后 flush() 跑起来发现 idb 是空的，直接 resolve(false) ——
+    //   调用方不看返回值，于是这次改动悄悄丢了；
+    //   更糟的是接下来任何一次 flush 都用「内存快照」覆盖磁盘，
+    //   而那时内存可能是从磁盘读到的不完整状态。
+    //
+    // 现在的做法：没开库就**先开**（open() 是幂等的），开完了继续写。
+    // 开不了才报错，并且错误信息会一路冒到导入界面。
+    if (!this.idb) {
+      const self = this;
+      this.lastFlushError = '数据库未打开，正在尝试重新连接…';
+      return this.open().then(() => {
+        if (!self.idb) {
+          self.lastFlushError = '数据库打开失败，这次改动没有落盘';
+          return false;
+        }
+        return self._flushInner();
+      }).catch(e => {
+        self.lastFlushError = '数据库打开失败：' + (e && e.message ? e.message : e);
+        return false;
+      });
+    }
+    return this._flushInner();
+  }
+
+  /** 真正的落盘逻辑（调用前必须保证 this.idb 可用） */
+  _flushInner() {
     this.dirty = false;
-    const stores = ['docs', 'meta', 'layers', 'audit', 't_users', 't_sessions', 't_roles', 't_images'];
+    // ⚠ images 从主事务里拎出来单独写。
+    //
+    // 2026-12-08 真机丢图事故的根本原因：
+    //   主事务一次写 8 个 store（docs / meta / layers / audit / t_users /
+    //   t_sessions / t_roles / t_images）。用户手机上有 4863 张销售单 + 162 个商品，
+    //   docs 那一批 put 已经很大；再加上图片（base64 后单张几十上百 KB），
+    //   整个事务容易撞上配额/超时，**IndexedDB 会把整个事务 abort** ——
+    //   这时候 onerror / onabort 里记录的错误，用户根本看不到，
+    //   表现就是「导入成功、图片能看，杀进程重开全没了」。
+    //
+    // 拆开之后：业务数据写失败不影响图片，图片写失败也能单独报出来。
+    const stores = ['docs', 'meta', 'layers', 'audit', 't_users', 't_sessions', 't_roles'];
     let tx;
     try {
       tx = this.idb.transaction(stores, 'readwrite');
@@ -238,7 +337,16 @@ class LocalDB {
     }
     try {
       const ds = tx.objectStore('docs');
-      for (const colMap of this.mem.values()) for (const rec of colMap.values()) ds.put(rec);
+      // ⚠ 读失败时绝不写 docs。
+      //
+      // 「启动时读不到 → 内存当成空的 → flush 把磁盘写空」是所有丢数据事故的共同形态。
+      // docsUnreliable 在 load() 里设：docs 一条没读到、连 initialized 标记都没有，
+      // 说明是读取失败而不是空库。这时候写下去就是把用户几千条单据抹掉。
+      if (!this.docsUnreliable) {
+        for (const colMap of this.mem.values()) for (const rec of colMap.values()) ds.put(rec);
+      } else {
+        this.lastFlushError = '业务数据这次没读到，已跳过写入以免覆盖（重启一次通常就好）';
+      }
       const ms = tx.objectStore('meta');
       for (const [k, v] of this.meta) ms.put({ k, v });
       const ls = tx.objectStore('layers');
@@ -250,17 +358,17 @@ class LocalDB {
       // SQL 表：逐条 put（先清空该表再写，保证和内存一致）
       // ⚠ 跳过「本次启动读取失败」的表：内存里那份是空的，真写下去就把磁盘上的账号抹了。
       //   宁可这次不落盘（下次启动重读），也不能销毁用户数据。
-      for (const t of ['users', 'sessions', 'roles', 'images']) {
+      for (const t of ['users', 'sessions', 'roles']) {
         // 只在「内存里是空的」时候才跳过。
         //
         // 原来的条件是 `failedStores.has(t) && (sqlTables[t]||[]).length === 0`，
         // 本意是「这次启动读失败、内存也没有，就别拿空去覆盖磁盘」。
         // 但反过来说：**只要内存里有内容，就一定要写下去** ——
         // 2026-12-08「还原后图片全没、重开 App 更没」就是这条踩的：
-        //   1) App 启动时 t_images 读到空（首帧连接可见性问题），标记 failedStores.add('images')
-        //   2) 用户导入备份，importData 往 sqlTables.images 塞了 2 条
-        //   3) flush 时因为 failedStores.has('images') 直接 continue ——
-        //      内存里好好的 2 张图一张没落盘，热的时候能看，一重开就没了
+        //   1) App 启动时读到空（首帧连接可见性问题），标记 failedStores.add(t)
+        //   2) 用户导入备份，数据塞进了内存
+        //   3) flush 时因为 failedStores.has(t) 直接 continue ——
+        //      内存里好好的数据一条没落盘，热的时候能用，一重开就没了
         //   failedStores 的语义是「别用空覆盖」，不是「这张表永远别写」。
         //   所以条件收紧成：只有在**没东西可写**时才跳过。
         const n = (this.sqlTables[t] || []).length;
@@ -269,10 +377,15 @@ class LocalDB {
         // 免得下次启动又被无谓地跳过一整轮。
         if (this.failedStores && n > 0) this.failedStores.delete(t);
         const st = tx.objectStore('t_' + t);
-        st.clear();
-        for (const row of this.sqlTables[t] || []) {
-          st.put(row);
-        }
+        // ⚠ 同样不 clear：改成「有则覆盖、多则删除」的增量对齐。
+        //   理由和 _flushImages() 一样 —— clear() 一执行，磁盘就空了，
+        //   万一进程此时被杀（装 APK、系统回收），put 没提交，数据就永远没了。
+        //   账号表尤其致命：用户名下所有密码哈希都在这里。
+        const rows = this.sqlTables[t] || [];
+        for (const row of rows) st.put(row);
+        // 同上：不在这里删除磁盘记录。
+        // 「读不到就当没有、然后删掉」是这一轮所有数据丢失事故的共同形态。
+        // 账号的真删除走 DELETE FROM users（SqlDb.run 的 delete 分支）。
         // 账号/角色/会话额外存一份到 localStorage 兜底（IndexedDB 读取异常的保险）
         // sessions 一并存：漏了它会导致「每次开 App 都要重新登录」
         if (t === 'users' || t === 'roles' || t === 'sessions') this._writeBackup(t, this.sqlTables[t]);
@@ -282,15 +395,101 @@ class LocalDB {
       return Promise.resolve(false);
     }
     return new Promise(res => {
-      tx.oncomplete = () => { this.lastFlushError = null; res(true); };
+      tx.oncomplete = () => {
+        this.lastFlushError = null;
+        // 主事务写完了，再来写图片（单独一个事务，见上面的说明）
+        this._flushImages().then(imgOk => res(imgOk));
+      };
       tx.onerror = () => { this.lastFlushError = String(tx.error && tx.error.message || tx.error); res(false); };
       tx.onabort = () => { this.lastFlushError = 'aborted: ' + String(tx.error && tx.error.message); res(false); };
     });
   }
 
+  /** 单独写 t_images。
+   *  拆出来是为了不让图片的失败连累整库（反之亦然）。
+   *  IndexedDB 的事务是「全有或全无」，一个 store 里某条 put 失败
+   *  （配额满、记录太大、结构化克隆失败）会让整个事务 abort ——
+   *  以前图片和业务数据在同一个事务里，图片写不进去时连单据也一起没落盘，
+   *  用户只看到「导入成功」，杀进程重开才发现全丢。 */
+  _flushImages() {
+    return new Promise(resolve => {
+      const t = 'images';
+      const mem = this.sqlTables[t] || [];
+      const n = mem.length;
+      // 内存里没有图、而且这次启动也没读到过（说明确实是空库）—— 什么都不用做。
+      // ⚠ 关键：只有「内存空 + 标记失败」时才跳过；内存有图就必须往下走。
+      if (this.failedStores && this.failedStores.has(t) && n === 0) { resolve(true); return; }
+      const memIds = new Set(mem.map(r => r && r.id).filter(Boolean));
+      let tx2;
+      try {
+        tx2 = this.idb.transaction(['t_images'], 'readwrite');
+      } catch (e) {
+        this.lastFlushError = '图片存储事务创建失败：' + e.message;
+        resolve(false);
+        return;
+      }
+      // ⚠ 绝不再「先 clear 再 put」。
+      //
+      // 2026-12-08 事故复盘：
+      //   导入备份后 n=3，事务里先 st.clear() 把磁盘清空，再逐条 put。
+      //   用户装新版 APK 时系统杀了进程 —— 事务可能已经落下 clear、
+      //   而 put 还没提交完（或者事务被 abort），结果磁盘上 0 张图，
+      //   内存里那 3 张随进程一起没了。
+      //   下次启动读到 0 条 → 标记 failedStores → 之后每次 flush 都跳过，
+      //   于是「图片表永远是空的」，界面全部报「这个商品没有图片」。
+      //
+      // 现在的做法是「增量对齐」：
+      //   · 内存里有的 → put（覆盖写，幂等）
+      //   · 磁盘上有、内存里没有的 → delete
+      // 任何一步失败都不会经过「全空」的中间状态：
+      // 进程被杀最多是「少写几条」，绝不会比原来更少。
+      try {
+        const st = tx2.objectStore('t_images');
+        // put 之前必须做纯对象化 —— 见本文件末尾 plainImgRow() 的说明。
+        // 这里再加一道，是因为图片不只从「导入备份」进来：用户主动上传、
+        // WebDAV 还原、报销附件……每条路径都可能把 Buffer/Proxy 留在行里。
+        for (const row of mem) {
+          const p = plainImgRow(row);
+          if (p) st.put(p);
+        }
+        // ⚠⚠ 绝对不在落盘时删除磁盘上的图片。
+        //
+        // 2026-12-08 最后一版事故（用户第三张诊断图）：
+        //     内存 0 张 / 磁盘 0 张 / 标记为读取失败的存储表: images
+        //   上一张诊断图还是「磁盘 3 张、一致：是」，只是重开了一次 App 就变 0。
+        //
+        //   原因就在原来这里有一个游标 delete：
+        //     for 内存里没有的磁盘记录 → c.delete()
+        //   而 load() 在某些情况下读不到 t_images（这条连接偶发不可用），
+        //   于是「内存 0 条」被当成事实，flush 把磁盘上 3 张全删了。
+        //   图片不是业务单据，没有「用户删掉」以外的理由需要同步删除；
+        //   而真正的删除请求（商品删图、单据删影像）是直接 DELETE FROM images，
+        //   走的是 SqlDb.run 的 delete 分支，根本不依赖这里。
+        //
+        //   所以这里只增不删：宁可磁盘上留一张孤儿图（几十 KB），
+        //   也绝不能在「读不到」的时候把用户所有图片清空。
+      } catch (e) {
+        this.lastFlushError = '图片写入失败：' + e.message;
+        resolve(false);
+        return;
+      }
+      tx2.oncomplete = () => {
+        if (this.failedStores && n > 0) this.failedStores.delete(t);
+        resolve(true);
+      };
+      tx2.onerror = () => {
+        this.lastFlushError = '图片写入失败：' + String((tx2.error && tx2.error.name) || tx2.error);
+        resolve(false);
+      };
+      tx2.onabort = () => {
+        this.lastFlushError = '图片事务被中止（多半是存储空间不足）：' + String((tx2.error && tx2.error.name) || '');
+        resolve(false);
+      };
+    });
+  }
+
   /** 给 SqlDb 用：数据变了就标脏（SqlDb 内部改的是 this.sqlTables） */
   changed() { this.markDirty(); }
-
   /* ---------- docs 操作（对应 S.*） ---------- */
   _col(col) {
     if (!this.mem.has(col)) this.mem.set(col, new Map());
@@ -405,6 +604,46 @@ class LocalDB {
     this.rowidSeq = 1;
     await this.flush();
   }
+}
+
+/**
+ * 把一条图片记录压成「IndexedDB 一定能结构化克隆」的纯字面量对象。
+ *
+ * 2026-12-08 真机存储诊断里那句错误的根因：
+ *     图片写入失败：Failed to execute 'put' on 'IDBObjectStore':
+ *     [object Object] could not be cloned.
+ *
+ * 起因是 src/local/shim.js 里 XBuffer 用的是 new Proxy(...) 包装
+ * （为了让 buf[i] / buf.length / for...of 都能像真 Buffer 一样用）。
+ * Proxy 无法被结构化克隆，只要图片行里沾到一个，put() 就整条抛错、
+ * 事务 abort，图片一张都写不下去 —— 界面上却显示得好好的（内存里有），
+ * 一杀 App 就全没了。
+ *
+ * 所以写盘前一律走这里：只留 id / mime / data / updated_at 四个标量，
+ * data 不是字符串就转成 base64 字符串。
+ */
+function plainImgRow(row) {
+  if (!row || typeof row !== 'object') return null;
+  let data = row.data;
+  if (data && typeof data === 'object') {
+    const bytes = data.__bytes
+      || (typeof Uint8Array !== 'undefined' && data instanceof Uint8Array ? data : null)
+      || (typeof ArrayBuffer !== 'undefined' && data instanceof ArrayBuffer ? new Uint8Array(data) : null);
+    if (bytes) {
+      let s = '';
+      for (let i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i]);
+      try { data = btoa(s); } catch (e) { data = ''; }
+    } else {
+      data = '';
+    }
+  }
+  if (typeof data !== 'string' || !data) return null;   // 认不出来的形态直接丢，宁可少一张也别让整表写不进去
+  return {
+    id: String(row.id),
+    mime: typeof row.mime === 'string' && row.mime ? row.mime : 'image/jpeg',
+    data,
+    updated_at: typeof row.updated_at === 'string' && row.updated_at ? row.updated_at : new Date().toISOString(),
+  };
 }
 
 window.__xerpDB = new LocalDB();

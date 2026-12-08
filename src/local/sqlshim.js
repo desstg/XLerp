@@ -267,6 +267,25 @@ class SqlDb {
       };
       const def = DEFAULTS[q.table] || {};
       for (const k of Object.keys(def)) if (row[k] === undefined) row[k] = def[k];
+      // ⚠ images.data 必须在这里就转成 base64 字符串。
+      //
+      // server.js 写进来的是 Buffer.from(base64, 'base64')，单机版的 Buffer 是
+      // src/local/shim.js 用 new Proxy(...) 做出来的 —— Proxy 无法被结构化克隆，
+      // 一路带到 IndexedDB 的 put() 就会抛
+      //     [object Object] could not be cloned.
+      // 事务一 abort，图片一条都写不下去，界面正常（内存里有），
+      // 杀 App 重开全没（2026-12-08 真机存储诊断确认）。
+      //
+      // 在源头转成字符串，后面无论是 flush 落盘、导出备份还是 JSON 序列化都干净。
+      if (q.table === 'images' && row.data && typeof row.data !== 'string') {
+        const b = row.data;
+        const bytes = b.__bytes || (typeof Uint8Array !== 'undefined' && b instanceof Uint8Array ? b : null);
+        if (bytes) {
+          let s = '';
+          for (let i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i]);
+          try { row.data = btoa(s); } catch (e) { row.data = ''; }
+        }
+      }
       // docs 是 mem 的投影，INSERT 要直接落回 mem
       if (q.table === 'docs') {
         this._writeDocRow(row);

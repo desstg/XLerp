@@ -5296,7 +5296,17 @@ async function imgBlobUrl(path) {
 async function loadPimg(el) {
   const key = el.dataset.pimg + ':' + el.dataset.v; el.dataset.loading = '1';
   if (!PIMG.has(key)) PIMG.set(key, imgBlobUrl('/api/products/' + encodeURIComponent(el.dataset.pimg) + '/image'));
-  try { el.src = await PIMG.get(key); } catch (e) { PIMG.delete(key); el.classList.add('broken'); }
+  try {
+    el.src = await PIMG.get(key);
+  } catch (e) {
+    // 取图失败：清掉缓存和 loading 标记，允许下次重新尝试
+    // （原来忘了清 loading，一次失败就永久放弃，那个位置永远是破图）。
+    // 顺手把原因记在元素上，方便排查；界面表现不变。
+    PIMG.delete(key);
+    delete el.dataset.loading;
+    el.classList.add('broken');
+    el.dataset.perr = String((e && e.message) || e).slice(0, 120);
+  }
 }
 new MutationObserver(ms => { for (const m of ms) for (const n of m.addedNodes) if (n.nodeType === 1) (n.matches('img[data-pimg]') ? [n] : n.querySelectorAll('img[data-pimg]')).forEach(el => { if (!el.dataset.loading) loadPimg(el); }); })
   .observe(document.body, {childList:true, subtree:true});
