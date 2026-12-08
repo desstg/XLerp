@@ -17683,7 +17683,15 @@ const A = {
    *   3) 勾选后底部浮出操作栏，可批量删除；删除前二次确认
    *   4) 按「全量包」分组：删全量包会连带删它下面的增量，避免还原链断掉
    */
-  davFilesM: () => {
+  davFilesM: opt => {
+    // opt.keepScroll：保留当前滚动位置。
+    // 勾选 / 全选 / 取消选中时传它 —— 这些操作只是改了个勾，用户可能正在看第 30 个文件，
+    // 页面一跳回顶部就得重新往下滑（2026-12-08 反馈）。
+    // 进页面、切时间筛选、翻页时不传，仍然回顶部。
+    const keepScroll = !!(opt && opt.keepScroll);
+    const prevY = keepScroll
+      ? (window.pageYOffset || document.documentElement.scrollTop || document.body.scrollTop || 0)
+      : 0;
     const M = window.__davMobile, D = M && M.D;
     if (!D) return;
     if (!ui.davF) ui.davF = { range: 'd0', page: 1, sel: {}, q: '' };
@@ -17857,6 +17865,25 @@ const A = {
         if (b && b.scrollTop) b.scrollTop = 0;
       } catch (e) {}
     };
+    const restoreScroll = () => {
+      try {
+        window.scrollTo(0, prevY);
+        document.documentElement.scrollTop = prevY;
+        document.body.scrollTop = prevY;
+        const v = document.getElementById('view');
+        if (v) v.scrollTop = prevY;
+        const b = document.querySelector('.zhj-page.zhj-dav');
+        if (b) b.scrollTop = prevY;
+      } catch (e) { }
+    };
+    if (keepScroll) {
+      // 勾选这类局部操作：不做 pinTop，只把滚动位置钉回原处。
+      // 多补几次是因为 rAF 之后可能还有一次异步重绘（服务器模式拉文件列表回来）。
+      restoreScroll();
+      requestAnimationFrame(restoreScroll);
+      [0, 40, 90, 160].forEach(ms => setTimeout(restoreScroll, ms));
+      return;
+    }
     pinTop();
     requestAnimationFrame(() => {
       pinTop();
@@ -17882,7 +17909,7 @@ const A = {
     if (!ui.davF.sel) ui.davF.sel = {};
     if (ui.davF.sel[id]) delete ui.davF.sel[id];
     else ui.davF.sel[id] = 1;
-    A.davFilesM();
+    A.davFilesM({ keepScroll: true });
   },
   // 全选当前筛选结果里已加载的部分
   davSelAll: () => {
@@ -17908,11 +17935,11 @@ const A = {
     list = list.slice(0, (ui.davF.page || 1) * 30);
     const allOn = list.every(f => ui.davF.sel[f.name]);
     list.forEach(f => { if (allOn) delete ui.davF.sel[f.name]; else ui.davF.sel[f.name] = 1; });
-    A.davFilesM();
+    A.davFilesM({ keepScroll: true });
   },
   davSelClear: () => {
     if (ui.davF) ui.davF.sel = {};
-    A.davFilesM();
+    A.davFilesM({ keepScroll: true });
   },
   // 批量删除（二次确认；删全量会自动连带它下面的增量，避免还原链断掉）
   davDelSel: () => {

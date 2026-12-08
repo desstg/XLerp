@@ -1,6 +1,6 @@
-<!-- release-title: WebDAV 还原真正生效：不再假成功，第一次就能用，数据精确等于备份内容 -->
+<!-- release-title: 云端备份文件页：勾选文件不再跳回顶部 -->
 
-# XLerp 2.23.4
+# XLerp 2.23.5
 
 轻量级自托管进销存 / ERP，数据留在自己机器里，完全离线可用。
 
@@ -25,10 +25,10 @@
 
 | 平台 | 文件 | 说明 |
 |---|---|---|
-| Docker（AMD64） | `xlerp-2.23.4-docker-amd64.tar.gz` | 群晖、威联通、Unraid、绿联、极空间、飞牛等 x86 NAS |
-| Docker（ARM64） | `xlerp-2.23.4-docker-arm64.tar.gz` | 树莓派、ARM 架构 NAS |
-| Windows | `xlerp-2.23.4-windows-x64-setup.exe` | Windows 10 / 11 64 位，双击安装，自带 Node.js |
-| Android | `xlerp-2.23.4-android.apk` | Android 7.0 及以上 |
+| Docker（AMD64） | `xlerp-2.23.5-docker-amd64.tar.gz` | 群晖、威联通、Unraid、绿联、极空间、飞牛等 x86 NAS |
+| Docker（ARM64） | `xlerp-2.23.5-docker-arm64.tar.gz` | 树莓派、ARM 架构 NAS |
+| Windows | `xlerp-2.23.5-windows-x64-setup.exe` | Windows 10 / 11 64 位，双击安装，自带 Node.js |
+| Android | `xlerp-2.23.5-android.apk` | Android 7.0 及以上 |
 
 在线拉取镜像：`desstg/xlerp:latest`（amd64 + arm64 多架构）
 
@@ -70,7 +70,7 @@ services:
 **国内拉不动 Docker Hub** 时用离线镜像包：
 
 ```bash
-docker load -i xlerp-2.23.4-docker-amd64.tar.gz
+docker load -i xlerp-2.23.5-docker-amd64.tar.gz
 docker run -d --name xlerp --restart unless-stopped \
   -p 8686:8686 -v ./xlerp-data:/data \
   -e XERP_ADMIN_PASSWORD=你的初始密码 \
@@ -79,7 +79,7 @@ docker run -d --name xlerp --restart unless-stopped \
 
 ## Windows 安装
 
-双击 `xlerp-2.23.4-windows-x64-setup.exe`，向导第一步选运行模式（服务器 / 客户端），再设端口（默认 8686）、管理员密码、数据目录。
+双击 `xlerp-2.23.5-windows-x64-setup.exe`，向导第一步选运行模式（服务器 / 客户端），再设端口（默认 8686）、管理员密码、数据目录。
 
 装完桌面和开始菜单都有 **小林进销存**，点开就是程序自己的窗口（不是浏览器标签页）。
 
@@ -92,7 +92,7 @@ docker run -d --name xlerp --restart unless-stopped \
 
 ## Android 安装
 
-安装 `xlerp-2.23.4-android.apk`，手机连上和服务端同一个 Wi-Fi，首次打开填服务端地址，或点「自动查找」扫描局域网。
+安装 `xlerp-2.23.5-android.apk`，手机连上和服务端同一个 Wi-Fi，首次打开填服务端地址，或点「自动查找」扫描局域网。
 
 - 右下角扫码按钮支持 EAN-13/8、UPC、Code 128/39/93、ITF、Codabar、QR、Data Matrix
 - 扫到的码会填进当前输入框并自动回车，开出入库单、盘点、搜索都能用
@@ -100,7 +100,42 @@ docker run -d --name xlerp --restart unless-stopped \
 
 > **签名说明**：本版起使用正式密钥签名，可正常覆盖升级。如果你装过 2.20.4 的早期测试包（临时证书签的），需要先卸载再装。
 
-## 本版更新（2.23.4）
+## 本版更新（2.23.5）
+
+**云端备份文件页：勾选文件时页面不再跳回顶部**
+
+### 问题
+
+备份文件比较多的时候，在列表里勾选一个文件，页面会瞬间滚回最上方。
+想再勾第二个就得重新往下滑，勾几个文件要滑好几个来回。
+
+单机模式和服务器模式都有这个问题。
+
+### 原因
+
+这个页面每次勾选都会整页重绘一遍。而重绘的末尾有一串强制回到顶部的代码
+（`pinTop()`，连压 6 次覆盖异步重绘）—— 那是为「刚打开这个页面时显示最上方」
+准备的，本意是好的，但勾选只是改了一个勾，也跟着触发了。
+
+### 修法
+
+给页面渲染加了一个「保留滚动位置」的开关，只在**勾选类操作**时打开：
+
+| 操作 | 行为 |
+|---|---|
+| 打开这个页面 | 回到最上方（保持原样） |
+| 切换时间筛选（今天 / 近3天 / 全部） | 回到最上方（保持原样） |
+| 翻页（继续加载） | 回到最上方（保持原样） |
+| **勾选 / 取消勾选单个文件** | **位置不动** |
+| **全选本页** | **位置不动** |
+| **取消（清空已选）** | **位置不动** |
+
+实现上是在重绘之后把滚动位置钉回原处（连补 4 帧，
+防止服务器模式下异步拉完文件列表再重绘一次把它冲掉）。
+
+> **升级提示**：直接覆盖安装即可，签名和上一版一致，数据不会丢。
+
+## 上版更新（2.23.4）
 
 **手机单机版的 WebDAV 还原：以前是「假成功」，现在真的生效**
 
