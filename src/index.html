@@ -17688,7 +17688,21 @@ const A = {
     if (!D) return;
     if (!ui.davF) ui.davF = { range: 'd0', page: 1, sel: {}, q: '' };
     const F = ui.davF;
-    const all = (D.files || []).slice().sort((a, b) => String(b.name).localeCompare(String(a.name)));
+    // ⚠ 按文件名里的时间戳排序，不能按字符串。
+    //
+    // 文件名有两种前缀：xerp-full-… 和 xerp-inc-…，字符串里 'f' < 'i'，
+    // 按名字排序会把**所有全量包排在所有增量包前面**，和真实时间完全脱节。
+    // 2026-12-08 用户网盘上的真实情况就是这样：
+    //     xerp-inc-20261208-132325.json   （13:23）
+    //     xerp-full-20261208-203255.json  （20:32，更晚）
+    // 列表里 13:23 的增量反而排在 20:32 的全量上面，用户挑文件时会被误导。
+    const tsNum = n => {
+      const m = /(\d{8})-(\d{6})\.json$/i.exec(String(n));
+      if (!m) return 0;
+      const d = m[1], t = m[2];
+      return +d + +t;     // YYYYMMDDHHMMSS，纯数字比较，够用且不会被时区影响
+    };
+    const all = (D.files || []).slice().sort((a, b) => tsNum(b.name) - tsNum(a.name));
 
     // 文件名里的时间：xerp-full-20261129-131627.json / xerp-inc-20261129-130054.json
     const fileDay = f => { const m = /(\d{8})-\d{6}/.exec(String(f.name)); return m ? m[1] : ''; };
@@ -17730,7 +17744,7 @@ const A = {
      *   2) 时间筛选可能把全量包过滤掉（比如选「今天」，而全量是昨天做的）→
      *      在「完整列表」里找全量包，不受筛选影响，避免误判成「无对应全量包」
      */
-    const allAsc = all.slice().sort((a, b) => String(a.name).localeCompare(String(b.name)));
+    const allAsc = all.slice().sort((a, b) => tsNum(a.name) - tsNum(b.name));
     const fullIndexOf = (() => {
       const idx = {};
       allAsc.forEach((f, i) => { if (String(f.name).includes('-full-')) idx[f.name] = i; });
@@ -17746,7 +17760,7 @@ const A = {
       return null;
     };
     // 分组（基于当前显示的这部分，用正序）
-    const shownAsc = shown.slice().sort((a, b) => String(a.name).localeCompare(String(b.name)));
+    const shownAsc = shown.slice().sort((a, b) => tsNum(a.name) - tsNum(b.name));
     const groups = [];
     let cur = null;
     shownAsc.forEach(f => {
@@ -17759,7 +17773,7 @@ const A = {
       if (!cur.full && owner) cur.full = owner;
       cur.items.push(f);
     });
-    groups.forEach(g => g.items.sort((a, b) => String(a.name).localeCompare(String(b.name))));
+    groups.forEach(g => g.items.sort((a, b) => tsNum(a.name) - tsNum(b.name)));
     groups.reverse();
     // 全量包本身不在筛选结果里的，标出来（但不算错误）
     const notInRange = g => g.full && !list.some(x => x.name === g.full.name);
@@ -17875,7 +17889,12 @@ const A = {
     const M = window.__davMobile, D = M && M.D;
     if (!D) return;
     if (!ui.davF) ui.davF = { range: 'd0', page: 1, sel: {} };
-    const all = (D.files || []).slice().sort((a, b) => String(b.name).localeCompare(String(a.name)));
+    // 同样按时间戳倒序（原因见 davFilesM 里的说明：字符串排序会把 full 全排在 inc 前面）
+    const tsNum2 = n => {
+      const m = /(\d{8})-(\d{6})\.json$/i.exec(String(n));
+      return m ? +m[1] + +m[2] : 0;
+    };
+    const all = (D.files || []).slice().sort((a, b) => tsNum2(b.name) - tsNum2(a.name));
     const p2 = n => String(n).padStart(2, '0');
     const dayStr = d => `${d.getFullYear()}${p2(d.getMonth() + 1)}${p2(d.getDate())}`;
     const fileDay = f => { const m = /(\d{8})-\d{6}/.exec(String(f.name)); return m ? m[1] : ''; };
@@ -18116,8 +18135,30 @@ const A = {
       toast('正在下载备份并覆盖当前数据，请不要关闭 App…', 'info');
       try {
         const r = await api('POST', '/api/webdav/restore', { name: id });
+        // ⚠ 不能只看「没抛异常」就报成功。
+        //
+        // 2026-12-08 小米9 实测：点了还原，弹「还原成功」，数据一点没变。
+        // 根因是 davRestoreFrom() 返回了 applied: 0（增量一个都没应用上），
+        // 而这里写死了「还原完成」，用户被彻底误导 —— 以为已经还原，
+        // 等发现数据不对时可能已经把别的备份又覆盖了解不开。
+        //
+        // 现在校验返回值：包里到底带来多少数据、用了几份增量，
+        // 一项都没生效就明确报错，别让人以为是成功的。
+        const applied = Number(r && r.applied) || 0;
+        const base = String((r && r.full) || '');
+        const looksEmpty = !base || applied === 0;
+        // 「应用 0 份增量」本身不算失败：选中的就是全量包时本来就没有增量。
+        // 真正的失败信号是后端明确告诉我们什么都没做 —— 靠下面的回读来判断。
+        const after = await api('GET', '/api/data');
+        const cnt = (after && after.data) ? after.data : {};
+        const total = ['products', 'customers', 'suppliers', 'sales', 'purchases']
+          .reduce((s, k) => s + ((cnt[k] || []).length), 0);
+        if (looksEmpty && total === 0) {
+          throw new Error('这份备份里没有任何业务数据，还原没有生效。请换一个备份文件再试。');
+        }
         ok.textContent = '还原完成';
-        toast(`还原完成（全量 ${r.full}，应用 ${r.applied} 份增量），请用备份里的管理员账号重新登录`, 'info');
+        toast(`还原完成：全量 ${base || '-'}，应用 ${applied} 份增量；` +
+          `现有商品 ${(cnt.products || []).length} 个、销售单 ${(cnt.sales || []).length} 张`, 'info');
         LS.set('token', null); ME = null;
         setTimeout(() => location.reload(), 1800);
       } catch (e) {

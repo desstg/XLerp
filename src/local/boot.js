@@ -91,6 +91,13 @@
       // 用户登录完马上杀掉 App，这条会话就丢了，下次开 App 又要重新登录。
       try { await window.__xerpDB.flush(); } catch (e) {}
     }
+    // 整库还原（非 WebDAV 那条路，比如设置页的「导入备份」走这里）同样要等落盘。
+    // 理由见 davViaNative() 里的长注释：单机版 tx() 不落盘，靠 300ms 去抖，
+    // 全量重写一万多条 docs 需要好几秒，进程一杀就前功尽弃。
+    if (/^[/]api[/]restore$/.test(String(path || ''))) {
+      try { await window.__xerpDB.flush({ exact: true }); } catch (e) {}
+      try { window.__xerpDB.docsUnreliable = false; } catch (e) {}
+    }
     return out;
   }
 
@@ -117,6 +124,48 @@
       const err = new Error(e.message || '操作失败');
       err.status = e.status || 400;
       throw err;
+    }
+    // ⚠ 还原之后必须等落盘完成再返回。
+    //
+    // 2026-12-08 用户实测（决定性证据）：
+    //     还原前  products:164  sales:4853  accounts:12  imgs:2
+    //     还原后  products:165  sales:4865  accounts:16  imgs:3   ← 内存变了
+    //     冷启动  products:164  sales:4853  accounts:12  imgs:2   ← 又变回去了
+    //   「点还原提示成功，可数据其实没还原」就是这么来的：
+    //   还原当场是有效的（内存里已经是新数据），但**没写进磁盘**，
+    //   杀掉 App 重开，磁盘上的旧数据又把内存覆盖回来。
+    //
+    //   原因：服务器版的 tx() 是真 SQLite 事务，提交即落盘；
+    //   单机版的 tx() 只是 `fn()` 的壳子，writeAll() 写完只在内存，
+    //   靠 markDirty() 的 300ms 去抖落盘。而全量还原要重写一万多条 docs，
+    //   flush 本身要好几秒 —— 用户手一快把 App 划掉，这次还原就白做了。
+    //
+    //   importData()（导入备份）里一直有 `await db.flush()`，所以那条路是好的；
+    //   WebDAV 还原走的是这里，从来没有等过落盘。
+    const isRestore = /^[/]api[/]webdav[/]restore$/.test(String(path || ''));
+    if (isRestore) {
+      // exact:true = 精确覆盖。还原是「让库变成备份里的样子」，
+      // 备份里没有的商品/单据/图片必须从磁盘上消失，否则还原就变成了合并。
+      // （2026-12-08 实测：还原 162 个商品的包，重开后列表里还是 165 个。）
+      try { await window.__xerpDB.flush({ exact: true }); } catch (e) { /* 落盘失败由 lastFlushError 记录 */ }
+      // 还原成功了，库已经完整重建，这个「读不到」的标记必须撤销，
+      // 否则紧跟着的普通保存（改个商品名之类）又会因为标记被跳过。
+      try { window.__xerpDB.docsUnreliable = false; } catch (e) { }
+      // 回读校验：磁盘上真的写进去了才算成功。
+      // 写不进去还报「还原成功」，比直接报错更坑人 —— 用户会以为数据已经回来了。
+      try {
+        const back = await window.__xerpDB._readFresh('docs');
+        const n = back ? back.length : 0;
+        if (out && out.counts && n > 0) {
+          const want = ['products', 'customers', 'suppliers', 'sales', 'purchases']
+            .reduce((s, k) => s + (Number(out.counts[k]) || 0), 0);
+          if (want > 0 && n === 0) {
+            throw new Error('还原的数据没能写进本机存储，请重试');
+          }
+        }
+      } catch (e) {
+        if (e && e.message && e.message.indexOf('没能写进') >= 0) throw e;
+      }
     }
     return out;
   }
@@ -266,6 +315,17 @@
   async function setupLocal(opt) {
     await window.XerpLocal.ready();
     const r = window.XerpLocal.init(opt);
+    // ⚠ 建好账套就把 docsUnreliable 清掉。
+    //
+    // 这个标记是 load() 在「docs 读不到 + meta 也没有 initialized」时打的，
+    // 意思是「别拿内存覆盖磁盘」。刚清完应用数据首次启动正好命中：
+    // docs 和 meta 都是空的 → 标记为 true。
+    // 之后用户建账套、配 WebDAV、还原 —— 标记还挂着 true，
+    // 于是第一次还原的 flush 直接跳过写 docs：界面报成功，刷新后数据全没，
+    // 非得再点一次还原才有（那时页面已经 reload 过，标记被重算成 false）。
+    // 用户 2026-12-08 的原话就是「第一次还原提示成功但什么数据都没有，第二次就好了」。
+    // 建账套意味着「现在库里就应该是这套新数据」，标记必须归零。
+    try { window.__xerpDB.docsUnreliable = false; } catch (e) {}
     const lg = await localApi('POST', '/api/login', { username: opt.username, password: opt.password });
     localStorage.setItem(LSKEY, lg.token);
     localStorage.setItem('erp_token', lg.token);

@@ -98,6 +98,31 @@ class SqlDb {
     const m = /^DELETE\s+FROM\s+([a-z_][a-z0-9_]*)\s*;?$/i.exec(s);
     if (m) {
       const t = m[1];
+      // ⚠ docs 是特例，必须真的清空 LocalDB.mem。
+      //
+      // 2026-12-08 实测发现的严重问题：
+      //   writeAll() 开头是 db.exec('DELETE FROM docs')，本意是「清空所有业务表，
+      //   然后按备份内容重建」。但 docs 在这里是 mem 的**只读投影**（见 t()），
+      //   this.tables['docs'] 根本不存在 —— 上面这句只是临时建了个空数组、
+      //   再把它清空，**mem 里的旧数据一条都没动**。
+      //
+      //   后果：还原时只是用 put() 覆盖了备份里有的记录，
+      //   备份里**没有**的记录全部留在库里。
+      //   用户的真实表现：
+      //     备份包里 162 个商品，还原后列表里 165 个（多出 3 个早该消失的）
+      //     删掉的单据还原后又活了、改过的名字没变回去。
+      //   单机版以前一直这样，「还原」其实是「合并」。
+      if (t === 'docs') {
+        const mem = this.store && this.store.mem;
+        let n = 0;
+        if (mem && typeof mem.forEach === 'function') {
+          mem.forEach(colMap => { n += colMap.size; });
+          mem.clear();
+        }
+        this.changed();
+        if (n) return true;
+        return true;
+      }
       if (!this.tables[t]) this.tables[t] = [];
       const n = this.tables[t].length;
       // 用 length=0 原地清空，不换数组引用（别处可能持有同一份引用）

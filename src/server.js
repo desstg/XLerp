@@ -20,7 +20,7 @@ const tls = require('tls');
 const zlib = require('zlib');
 const { DatabaseSync } = require('node:sqlite');
 
-const VERSION = '2.23.3';
+const VERSION = '2.23.4';
 const argv = process.argv.slice(2);
 const arg = (name, def) => { const i = argv.indexOf('--' + name); return i >= 0 && argv[i + 1] ? argv[i + 1] : def; };
 
@@ -3421,6 +3421,7 @@ function restore(ctx) {
   const inCounters = (b.counters && typeof b.counters === 'object')
     ? b.counters
     : (isLocalPkg && b.meta && typeof b.meta.counters === 'object' ? b.meta.counters : null);
+  let written = null;
   tx(() => {
     writeAll(src);
     // settings 逐项合并，保留本机的 backupPath / platform / version / kdn
@@ -3430,7 +3431,21 @@ function restore(ctx) {
     // counters 取最大值：不要直接覆盖，否则跨机还原后新单号会和已有单号重复
     setMeta('counters', mergeCounters(getMeta('counters', {}), inCounters));
     audit(ctx, '导入备份', `商品 ${src.products.length}，销售单 ${src.sales.length}`);
+    // 回读真实写入的条数。
+    //
+    // 2026-12-08 用户反馈「点还原提示成功，数据其实没变」。
+    // 光看「没抛异常」说明不了任何事：writeAll 内部是循环 put，
+    // 某一步静默跳过（图片 mime 不认识、记录格式不对）照样会"成功"。
+    // 这里把落库后的真实数量读出来，交给调用方展示 ——
+    // 用户能直接看到「还原后：商品 X 个、销售单 Y 张」，
+    // 对不对一眼就知道，不用靠感觉判断。
+    try {
+      written = {};
+      for (const col of COLS) written[col] = list(col).length;
+      written.images = db.prepare('SELECT COUNT(*) AS n FROM images').get().n;
+    } catch (e) { written = null; }
   });
+  return written;
 }
 function autoBackup() {
   try {
@@ -3568,15 +3583,42 @@ async function davReq(c, method, url, body, headers = {}) {
   // 备份目录为空不算缺——davJoin 会用默认值 xlerp-backup。
   if (!String(c.user || '').trim()) fail('请先填写 WebDAV 用户名', 400);
   if (!String(c.pass || '')) fail('请先填写 WebDAV 密码', 400);
+  // ⚠ 超时信号要做兼容，不能直接写 AbortSignal.timeout(90000)。
+  //
+  // AbortSignal.timeout() 是 2022 年才有的 API，Android 11 自带的 WebView
+  // 上没有它（typeof AbortSignal.timeout === 'undefined'）。
+  // 直接调用会抛 TypeError，被下面的 catch 吞成「连不上 WebDAV 服务器」——
+  // 用户看到的现象是「网盘里明明有 16 个备份文件，App 却一个都列不出来、
+  // 点还原也提示成功但数据没变」（2026-12-08 小米9 实测确认）。
+  //
+  // 有就用原生的；没有就退回 AbortController + setTimeout。
+  let ac = null, timer = null;
+  const buildSignal = () => {
+    try {
+      if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
+        return AbortSignal.timeout(90000);
+      }
+    } catch (e) { /* 落到下面的兜底 */ }
+    try {
+      if (typeof AbortController !== 'undefined') {
+        ac = new AbortController();
+        timer = setTimeout(() => { try { ac.abort(); } catch (e) { } }, 90000);
+        return ac.signal;
+      }
+    } catch (e) { }
+    return undefined;              // 连 AbortController 都没有：不带超时，宁可慢也别报错
+  };
   let r;
   try {
     r = await fetch(url, {
       method, body,
       headers: { Authorization: davAuth(c), ...headers },
-      signal: AbortSignal.timeout(90000),
+      signal: buildSignal(),
     });
   } catch (e) {
     fail('连不上 WebDAV 服务器：' + (e.cause && e.cause.code || e.message), 502);
+  } finally {
+    if (timer) clearTimeout(timer);
   }
   return r;
 }
@@ -3596,9 +3638,27 @@ async function davList(c) {
     const blk = m[1];
     const href = (/<(?:\w+:)?href[^>]*>([\s\S]*?)<\/(?:\w+:)?href>/.exec(blk) || [])[1] || '';
     if (!href) continue;
+    // ⚠ href 可能是完整 URL、可能是百分号编码的路径、也可能带 XML 实体。
+    //   备份目录如果是中文（例如「电脑硬盘/资料备份/文件备份/XLerp」），
+    //   群晖/Nginx 返回的 href 会把中文转成 %e7%94%b5... 这种形式；
+    //   群里也有服务器返回 /dav/ 前缀或带端口的绝对地址。
+    //   这里统一处理：去实体 → 取最后一个路径段 → 解码 → 再解码一次
+    //   （有些服务器会把 % 再编码成 %25，解一次不够）。
     let name = '';
-    try { name = decodeURIComponent(href.replace(/\/+$/, '').split('/').pop() || ''); }
-    catch (e) { name = href.replace(/\/+$/, '').split('/').pop() || ''; }
+    try {
+      let h = href
+        .replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
+        .replace(/&quot;/g, '"').replace(/&#39;/g, "'").trim();
+      // 绝对地址只留 path
+      if (/^https?:\/\//i.test(h)) { try { h = new URL(h).pathname; } catch (e) { } }
+      h = h.replace(/\/+$/, '');
+      const last = h.split('/').pop() || '';
+      try { name = decodeURIComponent(last); } catch (e) { name = last; }
+      // 二次解码（处理 %25e7%2594%25b5 这种双重编码）
+      if (/%[0-9a-f]{2}/i.test(name)) {
+        try { const again = decodeURIComponent(name); if (again && again !== name) name = again; } catch (e) { }
+      }
+    } catch (e) { name = ''; }
     if (!name || !/\.json$/i.test(name)) continue;
     const size = +((/<(?:\w+:)?getcontentlength[^>]*>([\s\S]*?)<\/(?:\w+:)?getcontentlength>/.exec(blk) || [])[1] || 0);
     const mtime = ((/<(?:\w+:)?getlastmodified[^>]*>([\s\S]*?)<\/(?:\w+:)?getlastmodified>/.exec(blk) || [])[1] || '').trim();
@@ -3635,7 +3695,17 @@ async function davGetJson(c, name) {
 // 文件名形如 xerp-full-20261123-161904.json，带日期，所以按日期比就行；最新的一组（最后一个 full 及其后的增量）永远不删，
 // 免得长期没开机把所有备份都判成"超期"删空。
 async function davPrune(c) {
-  const files = (await davList(c)).map(f => f.name).sort();   // 名字里含 YYYYMMDD-HHMMSS，字典序即时间序
+  // ⚠ 按时间戳排序，不是字典序。
+  //
+  // 原来这里写的是 `.sort()`，注释还说「名字里含 YYYYMMDD-HHMMSS，字典序即时间序」——
+  // 那是错的：文件名前缀有 full / inc 两种，'f' < 'i'，于是字典序会把
+  // **所有全量包排在所有增量包前面**，和真实时间完全脱节。
+  //
+  // 后果不只是排序难看：下面按「全量 + 它后面的增量」分组时，
+  // 所有增量都会被挂到最后一个全量包名下，删除逻辑跟着删错。
+  // 用户网盘上「13:23 的增量排在 20:32 的全量前面」就是这个现象。
+  const files = (await davList(c)).map(f => f.name)
+    .sort((a, b) => davFileTs(a) - davFileTs(b) || String(a).localeCompare(String(b)));
   if (!files.length) return { removed: 0, kept: 0 };
   const days = Math.max(1, Math.min(10, +c.keep || 7));
   const p = n => String(n).padStart(2, '0');
@@ -3752,9 +3822,44 @@ function mergeHashes(prev, b) {
   return out;
 }
 // 还原：选中的文件若是增量，自动往前找到最近的 full，再按顺序重放
+/**
+ * 从备份文件名里取时间戳（毫秒）。
+ * 文件名形如 xerp-full-20261208-203255.json / xerp-inc-20261208-132325.json，
+ * 其中 20261208-203255 就是「年月日-时分秒」。
+ * 取不到就返回 0（排在最前，宁可不用它）。
+ */
+function davFileTs(name) {
+  const m = /(\d{8})-(\d{6})\.json$/i.exec(String(name || ''));
+  if (!m) return 0;
+  const d = m[1], t = m[2];
+  return new Date(+d.slice(0, 4), +d.slice(4, 6) - 1, +d.slice(6, 8),
+    +t.slice(0, 2), +t.slice(2, 4), +t.slice(4, 6)).getTime();
+}
 async function davRestoreFrom(name) {
   const c = davCfg();
-  const files = (await davList(c)).map(f => f.name).sort();
+  // ⚠ 必须按「时间戳」排序，不能按文件名字符串。
+  //
+  // 2026-12-08 用户反馈「点还原提示成功，可数据其实没还原」的真正原因就在这一行。
+  //
+  //   文件名是 xerp-full-YYYYMMDD-HHMMSS.json 和 xerp-inc-YYYYMMDD-HHMMSS.json。
+  //   字符串排序里 'f' < 'i' —— 于是**所有 full 都排在所有 inc 前面**，
+  //   和真实时间顺序完全脱节。
+  //
+  //   用户网盘上的实际情况（真实数据）：
+  //     xerp-inc-20261208-132325.json   ← 13:23 的增量
+  //     xerp-inc-20261208-122912.json   ← 12:29
+  //     xerp-full-20261208-203255.json  ← 20:32 的全量（更晚！）
+  //     xerp-full-20261208-175219.json  ← 17:52
+  //   选 13:23 那个增量，程序往前找 full，找到的却是 20:32 的全量 ——
+  //   比要还原的时刻晚了 7 小时。
+  //   接着「增量比全量旧就跳过」的护栏把 13:23 的增量也跳过了，
+  //   结果是 applied:0，直接还原成 20:32 的数据。
+  //   用户看到的就是「提示成功、数据没变（其实是变成了另一个时间的数据）」。
+  //
+  //   修法：统一按文件名里的 YYYYMMDD-HHMMSS 转成毫秒再排，
+  //   这样增量和全量就在同一条时间轴上了。
+  const files = (await davList(c)).map(f => f.name)
+    .sort((a, b) => davFileTs(a) - davFileTs(b) || String(a).localeCompare(String(b)));
   let idx = files.indexOf(name);
   if (idx < 0) fail('网盘上找不到这个备份文件');
   let baseIdx = idx;
@@ -3762,21 +3867,24 @@ async function davRestoreFrom(name) {
   if (baseIdx < 0) fail('这个增量备份找不到对应的全量备份，无法还原');
   const full = await davGetJson(c, files[baseIdx]);
   const data = JSON.parse(JSON.stringify(full.data || {}));
-  // 图片（商品图 / 单据影像 / 报销附件）：只在全量包里，增量包没有。
+  // 图片（商品图 / 单据影像 / 报销附件）
   //
-  // 这里原来是个 bug：`payload.images` 写的是 `data.images`，而 data 是
-  // `JSON.parse(JSON.stringify(full.data))` 深拷贝出来的 —— 注意 backup() 把 images
-  // 放在 **data.images** 里（见 backup()：data.images = SELECT ... FROM images）。
-  // 深拷贝之后 data.images 其实还在，问题出在还原端：applyBackup 拿到的
-  // payload 经过 `{ ...full, ..., data, images }` 展开后，data 被换成了重放后的业务表，
-  // 而 images 字段压根没单独赋值过去 —— 于是还原时 images 恒为 undefined，
-  // 「先 DELETE FROM images 再按数组插入」的结果就是一条都不插，
-  // 每还原一次，所有图片被清空一次。用户反馈「备份还原几次后商品图就没了」
-  // 正是这个原因（2026-12-08）。
+  // ⚠ 2026-12-08 又一个 bug：图片只从**全量包**里取，增量包里的图片全被丢掉。
   //
-  // 正确做法：从 full.data.images 取（老包的图也在这里），
-  // 同时也兼容 images 直接挂在顶层的写法。
-  const images = Array.isArray(full.data && full.data.images) ? full.data.images
+  //   davSnapshot() → backup() 会把图片放进 data.images（[{id,mime,data}]），
+  //   所以 davDiff() 的 changes 里**也有 images** 这一项，增量包会带上图片变化。
+  //
+  //   但这里一开始就把 images 定成了 full.data.images，后面重放增量包时
+  //   只更新了 data[col]（包括 data.images），返回的 payload 却还用最初那个
+  //   images 变量 —— 等于增量包里新增/更新的图片一条都没用上。
+  //
+  //   用户现象：WebDAV 还原「提示成功、数据也回来了，就是图片不显示」，
+  //   因为图片是在某个全量包之后才有的，全存在增量包里面。
+  //
+  //   修法：不再提前固定 images，等增量包全部重放完，直接用重放后的
+  //   data.images（它就是「全量包基线 + 各增量包叠加」的最终结果）。
+  //   兼容老包：顶层直接挂 images 的写法也认。
+  const imagesFromFull = Array.isArray(full.data && full.data.images) ? full.data.images
     : (Array.isArray(full.images) ? full.images : []);
   // counters（单据流水号）：全量包和每个增量包都带着，越往后越新，一路覆盖即可
   let counters = full.counters && typeof full.counters === 'object' ? full.counters : {};
@@ -3814,6 +3922,14 @@ async function davRestoreFrom(name) {
     }
     applied++;
   }
+  // 重放完了，此时的 data.images 才是最终真相：全量包基线 + 各增量包叠加。
+  // 优先用它；只有它整个缺失（老包里 images 挂在顶层）时才退回全量包那份。
+  let images = Array.isArray(data.images) ? data.images : null;
+  if (!images) images = imagesFromFull;
+  // 业务表里不保留 images 字段：它不是 docs 表的一条记录，由 writeAll 单独写图片表。
+  // 留着的话 writeAll 会把它当成一张普通业务表 put 进 docs，屏幕上看着没影响，
+  // 但下次 backup() 里 SELECT data FROM docs WHERE col='images' 就会多出一批脏数据。
+  delete data.images;
   return { full: files[baseIdx], applied, skipped, payload: { ...full, counters, settings, data, images } };
 }
 /** 把 WebDAV 还原出来的 payload 整理成 writeAll() 认得的形状。
@@ -4926,11 +5042,20 @@ route('POST', '/api/webdav/restore', async ctx => {
     fs.mkdirSync(BACKUP_DIR, { recursive: true });
     fs.writeFileSync(path.join(BACKUP_DIR, 'before-restore-' + Date.now() + '.json'), JSON.stringify(backup()));
   } catch (e) { log('恢复前本地备份失败：' + e.message); }
-  // payloadWithImages：重放只产出业务表，图片要从全量包里单独带回来。
+  // payloadWithImages：重放只产出业务表，图片要从全量包/增量包里单独带回来。
   // 不这么做的话 writeAll() 读到的 data.images 是 undefined，
   // 它内部会先 DELETE FROM images 再按数组插入 —— 一条都不插，图片全被清空。
-  restore({ ...ctx, body: payloadWithImages(r.payload) });
-  return { ok: true, full: r.full, applied: r.applied, skipped: r.skipped || 0 };
+  const written = restore({ ...ctx, body: payloadWithImages(r.payload) });
+  // 把真实写入的条数一起返回。
+  // 「提示成功但数据没变」这种反馈之所以会出现，就是因为以前只回一个 ok:true；
+  // 现在前端能拿到商品/销售单/图片的实际数量，对不对当场就能看出来。
+  return { ok: true, full: r.full, applied: r.applied, skipped: r.skipped || 0,
+    counts: written || null,
+    pack: {
+      products: Array.isArray(r.payload && r.payload.data && r.payload.data.products) ? r.payload.data.products.length : null,
+      sales: Array.isArray(r.payload && r.payload.data && r.payload.data.sales) ? r.payload.data.sales.length : null,
+      images: Array.isArray(r.payload && r.payload.images) ? r.payload.images.length : 0,
+    } };
 }, { admin: true });
 route('DELETE', '/api/webdav/file/:name', async ctx => {
   const c = davCfg(), name = str(ctx.params.name, 200);

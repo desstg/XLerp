@@ -284,7 +284,9 @@ class LocalDB {
     }, 300);
   }
 
-  flush() {
+  flush(opts) {
+    // opts.exact = true：整库还原用，磁盘上多出来的记录会被清掉，保证和包里一致。
+    // 普通保存不传，走「只增不删」——读不到的时候绝不删数据。
     // ⚠ 没开库时不能静默返回 false，也不能只记个错就完事。
     //
     // 2026-12-08 真机丢图事故（用户反馈「导入后有图，关掉 App 重开就没了」）：
@@ -304,17 +306,20 @@ class LocalDB {
           self.lastFlushError = '数据库打开失败，这次改动没有落盘';
           return false;
         }
-        return self._flushInner();
+        return self._flushInner(opts);
       }).catch(e => {
         self.lastFlushError = '数据库打开失败：' + (e && e.message ? e.message : e);
         return false;
       });
     }
-    return this._flushInner();
+    return this._flushInner(opts);
   }
 
-  /** 真正的落盘逻辑（调用前必须保证 this.idb 可用） */
-  _flushInner() {
+  /** 真正的落盘逻辑（调用前必须保证 this.idb 可用）
+   *  opts.exact = true 时做「精确覆盖」：磁盘上内存里没有的记录会被删掉。
+   *  只有整库还原（WebDAV 还原 / 导入备份）才该用，普通保存一律用默认的只增不删。 */
+  _flushInner(opts) {
+    const exact = !!(opts && opts.exact);
     this.dirty = false;
     // ⚠ images 从主事务里拎出来单独写。
     //
@@ -337,13 +342,43 @@ class LocalDB {
     }
     try {
       const ds = tx.objectStore('docs');
-      // ⚠ 读失败时绝不写 docs。
+      // ⚠ 读失败时绝不写 docs —— 但「精确覆盖」模式例外。
       //
       // 「启动时读不到 → 内存当成空的 → flush 把磁盘写空」是所有丢数据事故的共同形态。
       // docsUnreliable 在 load() 里设：docs 一条没读到、连 initialized 标记都没有，
-      // 说明是读取失败而不是空库。这时候写下去就是把用户几千条单据抹掉。
-      if (!this.docsUnreliable) {
-        for (const colMap of this.mem.values()) for (const rec of colMap.values()) ds.put(rec);
+      // 说明是读取失败而不是空库。普通保存遇到这种情况必须跳过，否则会把用户
+      // 几千条单据抹掉。
+      //
+      // 但整库还原（exact）完全不同：我们**就是**要用备份内容把库整个换掉，
+      // 不存在「怕覆盖」。而且 2026-12-08 实测发现，用户「清空应用数据 →
+      // 重配 WebDAV → 第一次还原」时正好踩中这里：
+      //   1) 清空后首次启动，load() 读到空 docs + 空 meta → docsUnreliable = true
+      //   2) 这个标记之后不会自动重置
+      //   3) 第一次还原：writeAll 写好内存，flush 看到 docsUnreliable 就跳过写盘
+      //      → 界面显示「还原成功」，但刷新一下数据全没了
+      //   4) 用户再点一次还原：页面已经 reload 过，meta 里有 initialized 了，
+      //      docsUnreliable 变回 false → 这次才真正落盘
+      //   用户的原话就是「第一次还原提示成功但什么数据都没有，第二次再还原就有了」。
+      //
+      //   所以 exact 模式下必须无视这个标记。
+      if (exact || !this.docsUnreliable) {
+        // 精确覆盖模式（整库还原）：先把这支 store 清空，再按内存重建。
+        //
+        // 2026-12-08 实测：还原「20:48 全量包」后，内存里是 162 个商品（和包一致），
+        // 但杀掉 App 重开又变回 165 个 —— 因为这里只会 put，磁盘上多出来的
+        // 3 条旧记录永远删不掉，load() 又把它们读回内存。
+        // 也就是说：还原以前其实是「合并」，删掉的商品/单据还原后会复活。
+        //
+        // 为什么这时候敢 clear：clear() 和 put() 在**同一个 IndexedDB 事务**里，
+        // 只有 tx.oncomplete 才真正提交；进程中途被杀，事务整体回滚，
+        // 磁盘保持原样 —— 不会出现「清空了但没写入」的中间态。
+        // （之前去掉 clear 是怕这个中间态，其实 IndexedDB 事务本身就保证了原子性。）
+        if (exact) {
+          ds.clear();
+          for (const colMap of this.mem.values()) for (const rec of colMap.values()) ds.put(rec);
+        } else {
+          for (const colMap of this.mem.values()) for (const rec of colMap.values()) ds.put(rec);
+        }
       } else {
         this.lastFlushError = '业务数据这次没读到，已跳过写入以免覆盖（重启一次通常就好）';
       }
@@ -398,7 +433,7 @@ class LocalDB {
       tx.oncomplete = () => {
         this.lastFlushError = null;
         // 主事务写完了，再来写图片（单独一个事务，见上面的说明）
-        this._flushImages().then(imgOk => res(imgOk));
+        this._flushImages(opts).then(imgOk => res(imgOk));
       };
       tx.onerror = () => { this.lastFlushError = String(tx.error && tx.error.message || tx.error); res(false); };
       tx.onabort = () => { this.lastFlushError = 'aborted: ' + String(tx.error && tx.error.message); res(false); };
@@ -411,14 +446,16 @@ class LocalDB {
    *  （配额满、记录太大、结构化克隆失败）会让整个事务 abort ——
    *  以前图片和业务数据在同一个事务里，图片写不进去时连单据也一起没落盘，
    *  用户只看到「导入成功」，杀进程重开才发现全丢。 */
-  _flushImages() {
+  _flushImages(opts) {
+    const exact = !!(opts && opts.exact);
     return new Promise(resolve => {
       const t = 'images';
       const mem = this.sqlTables[t] || [];
       const n = mem.length;
       // 内存里没有图、而且这次启动也没读到过（说明确实是空库）—— 什么都不用做。
       // ⚠ 关键：只有「内存空 + 标记失败」时才跳过；内存有图就必须往下走。
-      if (this.failedStores && this.failedStores.has(t) && n === 0) { resolve(true); return; }
+      // 精确覆盖模式例外：还原时包里没有图，就是要让磁盘上也变空，不能跳过。
+      if (!exact && this.failedStores && this.failedStores.has(t) && n === 0) { resolve(true); return; }
       const memIds = new Set(mem.map(r => r && r.id).filter(Boolean));
       let tx2;
       try {
@@ -445,6 +482,9 @@ class LocalDB {
       // 进程被杀最多是「少写几条」，绝不会比原来更少。
       try {
         const st = tx2.objectStore('t_images');
+        // 精确覆盖模式（整库还原）：先清空再写，保证磁盘和包里完全一致。
+        // 依据同上——clear 和 put 在同一个事务里，原子提交，不会出现中间态。
+        if (exact) st.clear();
         // put 之前必须做纯对象化 —— 见本文件末尾 plainImgRow() 的说明。
         // 这里再加一道，是因为图片不只从「导入备份」进来：用户主动上传、
         // WebDAV 还原、报销附件……每条路径都可能把 Buffer/Proxy 留在行里。
