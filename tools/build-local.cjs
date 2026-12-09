@@ -341,7 +341,18 @@ async function xerpDispatch(method, url, body, token) {
   }
 
   try {
-    const out = hit.handler(ctx);
+    // ⚠ 必须 await：不少 handler 是 async 的，不 await 的话下面那段实时备份
+    //   会在数据写完之前就排程，备份包里还是旧数据。
+    const out = await hit.handler(ctx);
+    // ⚠ 实时备份的唯一触发点。
+    //
+    // 服务器版在 HTTP 层统一触发（server.js 里 davTouched 那一行的 davLiveNotify），
+    // 单机版没有 HTTP 层，xerpDispatch 就是全部入口 —— 以前这里漏了这一段，
+    // 结果「实时备份」在手机上勾了也永远不生效：davTouched()/davLiveNotify() 都定义了却没人调用
+    // （2026-12-09 小米9 实测确认：开单/改商品都不会触发备份，只有改 WebDAV 设置时才排一次）。
+    if (davTouched(method, pathPart)) {
+      try { davLiveNotify(); } catch (e) { }
+    }
     // 二进制响应（商品图 / 单据影像 / 报销附件 / 运单标签）：路由返回
     //   { [RAW]: { type, body } }
     // 服务器版由 send() 直接写 socket，单机版没有 HTTP 层，必须在这里转成
