@@ -20,7 +20,7 @@ const tls = require('tls');
 const zlib = require('zlib');
 const { DatabaseSync } = require('node:sqlite');
 
-const VERSION = '2.23.5';
+const VERSION = '2.23.6';
 const argv = process.argv.slice(2);
 const arg = (name, def) => { const i = argv.indexOf('--' + name); return i >= 0 && argv[i + 1] ? argv[i + 1] : def; };
 
@@ -3664,7 +3664,9 @@ async function davList(c) {
     const mtime = ((/<(?:\w+:)?getlastmodified[^>]*>([\s\S]*?)<\/(?:\w+:)?getlastmodified>/.exec(blk) || [])[1] || '').trim();
     out.push({ name, size, mtime });
   }
-  return out.sort((a, b) => String(b.name).localeCompare(String(a.name)));
+  // ⚠ 按时间戳倒序，不能按文件名字符串倒序：xerp-full-… 和 xerp-inc-… 混在一起时
+  //   'f' < 'i' 会让所有全量无视真实时间堆在最前（2026-12-09 反馈排序错乱）。
+  return out.sort((a, b) => davFileTs(b.name) - davFileTs(a.name) || String(b.name).localeCompare(String(a.name)));
 }
 // 逐级创建备份目录（支持 backup/xerp 这种多级路径）
 async function davMkdir(c) {

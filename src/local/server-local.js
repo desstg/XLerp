@@ -10,7 +10,7 @@
  *   - 不含 HTTP 服务、日志文件、远程访问、快递鸟、消息推送、演示数据
  * 业务规则（库存、批次、成本、单据状态机、权限）与服务器版完全一致。
  */
-const VERSION = '2.23.5';
+const VERSION = '2.23.6';
 const argv = [];
 const arg = (name, def) => def;
 
@@ -3566,7 +3566,9 @@ async function davList(c) {
     const mtime = ((/<(?:\w+:)?getlastmodified[^>]*>([\s\S]*?)<\/(?:\w+:)?getlastmodified>/.exec(blk) || [])[1] || '').trim();
     out.push({ name, size, mtime });
   }
-  return out.sort((a, b) => String(b.name).localeCompare(String(a.name)));
+  // ⚠ 按时间戳倒序，不能按文件名字符串倒序：xerp-full-… 和 xerp-inc-… 混在一起时
+  //   'f' < 'i' 会让所有全量无视真实时间堆在最前（2026-12-09 反馈排序错乱）。
+  return out.sort((a, b) => davFileTs(b.name) - davFileTs(a.name) || String(b.name).localeCompare(String(a.name)));
 }
 // 逐级创建备份目录（支持 backup/xerp 这种多级路径）
 async function davMkdir(c) {

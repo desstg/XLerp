@@ -1,6 +1,6 @@
-<!-- release-title: 云端备份文件页：勾选文件不再跳回顶部 -->
+<!-- release-title: 云端备份文件排序修正：新的排在最上面 -->
 
-# XLerp 2.23.5
+# XLerp 2.23.6
 
 轻量级自托管进销存 / ERP，数据留在自己机器里，完全离线可用。
 
@@ -25,10 +25,10 @@
 
 | 平台 | 文件 | 说明 |
 |---|---|---|
-| Docker（AMD64） | `xlerp-2.23.5-docker-amd64.tar.gz` | 群晖、威联通、Unraid、绿联、极空间、飞牛等 x86 NAS |
-| Docker（ARM64） | `xlerp-2.23.5-docker-arm64.tar.gz` | 树莓派、ARM 架构 NAS |
-| Windows | `xlerp-2.23.5-windows-x64-setup.exe` | Windows 10 / 11 64 位，双击安装，自带 Node.js |
-| Android | `xlerp-2.23.5-android.apk` | Android 7.0 及以上 |
+| Docker（AMD64） | `xlerp-2.23.6-docker-amd64.tar.gz` | 群晖、威联通、Unraid、绿联、极空间、飞牛等 x86 NAS |
+| Docker（ARM64） | `xlerp-2.23.6-docker-arm64.tar.gz` | 树莓派、ARM 架构 NAS |
+| Windows | `xlerp-2.23.6-windows-x64-setup.exe` | Windows 10 / 11 64 位，双击安装，自带 Node.js |
+| Android | `xlerp-2.23.6-android.apk` | Android 7.0 及以上 |
 
 在线拉取镜像：`desstg/xlerp:latest`（amd64 + arm64 多架构）
 
@@ -70,7 +70,7 @@ services:
 **国内拉不动 Docker Hub** 时用离线镜像包：
 
 ```bash
-docker load -i xlerp-2.23.5-docker-amd64.tar.gz
+docker load -i xlerp-2.23.6-docker-amd64.tar.gz
 docker run -d --name xlerp --restart unless-stopped \
   -p 8686:8686 -v ./xlerp-data:/data \
   -e XERP_ADMIN_PASSWORD=你的初始密码 \
@@ -79,7 +79,7 @@ docker run -d --name xlerp --restart unless-stopped \
 
 ## Windows 安装
 
-双击 `xlerp-2.23.5-windows-x64-setup.exe`，向导第一步选运行模式（服务器 / 客户端），再设端口（默认 8686）、管理员密码、数据目录。
+双击 `xlerp-2.23.6-windows-x64-setup.exe`，向导第一步选运行模式（服务器 / 客户端），再设端口（默认 8686）、管理员密码、数据目录。
 
 装完桌面和开始菜单都有 **小林进销存**，点开就是程序自己的窗口（不是浏览器标签页）。
 
@@ -92,7 +92,7 @@ docker run -d --name xlerp --restart unless-stopped \
 
 ## Android 安装
 
-安装 `xlerp-2.23.5-android.apk`，手机连上和服务端同一个 Wi-Fi，首次打开填服务端地址，或点「自动查找」扫描局域网。
+安装 `xlerp-2.23.6-android.apk`，手机连上和服务端同一个 Wi-Fi，首次打开填服务端地址，或点「自动查找」扫描局域网。
 
 - 右下角扫码按钮支持 EAN-13/8、UPC、Code 128/39/93、ITF、Codabar、QR、Data Matrix
 - 扫到的码会填进当前输入框并自动回车，开出入库单、盘点、搜索都能用
@@ -100,7 +100,51 @@ docker run -d --name xlerp --restart unless-stopped \
 
 > **签名说明**：本版起使用正式密钥签名，可正常覆盖升级。如果你装过 2.20.4 的早期测试包（临时证书签的），需要先卸载再装。
 
-## 本版更新（2.23.5）
+## 本版更新（2.23.6）
+
+**云端备份文件列表：排序修正**
+
+### 问题
+
+备份文件列表里，新备份排到了旧备份下面。实际看到的是：
+
+```
+全量包 2026-12-08 20:48
+全量包 2026-12-09 08:46
+全量包 2026-12-09 07:34
+```
+
+### 原因
+
+排序用的是文件名里的时间戳，代码写成了「日期 + 时间」的**数字相加**：
+
+```js
+return +d + +t;      // 20261208 + 204800 = 20466008
+```
+
+`20261208 + 204800` 得到 `20466008`，比第二天早上的 `20261209 + 84600 = 20345809`
+还大 —— 于是前一天的 20:48 被算成「最新」，排到了最上面。凡是「前一天的
+20:xx 之后」和「今天 09:00 之前」混在一起，顺序就一定是错的。
+
+### 修法
+
+改成先拼接再转数字，得到真正的 `YYYYMMDDHHMMSS`：
+
+```js
+return +(d + t);     // 20261208204800
+```
+
+顺带修了两处同源问题：
+
+| 位置 | 原行为 | 现行为 |
+|---|---|---|
+| 列表排序 | 数字相加，跨天错乱 | 按真实时间倒序 |
+| 全选本页 | 同样的错算法 | 同步修正，全选范围与画面一致 |
+| 批量删除连带增量 | 按字符串排序，`full` 永远排在 `inc` 前，导致永远扫不到增量 | 按时间排序，删全量时会正确连带它下面的增量 |
+| 服务端返回的文件列表 | 按字符串倒序 | 按时间倒序 |
+
+> **升级提示**：直接覆盖安装即可。只改了排序，不动数据，装完打开这个页面就是新顺序。
+## 上版更新（2.23.5）
 
 **云端备份文件页：勾选文件时页面不再跳回顶部**
 

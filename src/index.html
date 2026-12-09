@@ -17708,7 +17708,10 @@ const A = {
       const m = /(\d{8})-(\d{6})\.json$/i.exec(String(n));
       if (!m) return 0;
       const d = m[1], t = m[2];
-      return +d + +t;     // YYYYMMDDHHMMSS，纯数字比较，够用且不会被时区影响
+      // ⚠ 必须是「拼接成 YYYYMMDDHHMMSS」再转数字，不能用 +d + +t。
+      //   +d + +t 是数字相加：20261208 + 204800 = 20466008，会把
+      //   12-08 20:48 算成比 12-09 08:46（20345809）更大，排序直接错乱（2026-12-09 反馈）。
+      return +(d + t);
     };
     const all = (D.files || []).slice().sort((a, b) => tsNum(b.name) - tsNum(a.name));
 
@@ -17919,7 +17922,7 @@ const A = {
     // 同样按时间戳倒序（原因见 davFilesM 里的说明：字符串排序会把 full 全排在 inc 前面）
     const tsNum2 = n => {
       const m = /(\d{8})-(\d{6})\.json$/i.exec(String(n));
-      return m ? +m[1] + +m[2] : 0;
+      return m ? +(m[1] + m[2]) : 0;   // 拼接再转数字，不能相加（见 davFilesM 里的说明）
     };
     const all = (D.files || []).slice().sort((a, b) => tsNum2(b.name) - tsNum2(a.name));
     const p2 = n => String(n).padStart(2, '0');
@@ -17947,7 +17950,12 @@ const A = {
     const names = Object.keys(ui.davF.sel);
     if (!names.length) return;
     const M = window.__davMobile, D = M && M.D;
-    const allNames = ((D && D.files) || []).map(f => String(f.name)).sort();
+    // ⚠ 必须按时间戳升序，不能用 sort() 的字符串序：
+    //   名字前缀 xerp-full- / xerp-inc-，'f' < 'i'，字符串序会让所有全量排在前、
+    //   所有增量排在后，下面顺着 full 往后扫第一条就是另一个 full → 立刻 break，
+    //   连带删除永远一个增量都扫不到。
+    const tsNum3 = n => { const m = /(\d{8})-(\d{6})\.json$/i.exec(String(n)); return m ? +(m[1] + m[2]) : 0; };
+    const allNames = ((D && D.files) || []).map(f => String(f.name)).sort((a, b) => tsNum3(a) - tsNum3(b));
     // 算连带删除的增量
     const expand = [];
     names.filter(n => n.includes('-full-')).forEach(full => {
