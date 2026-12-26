@@ -6437,15 +6437,17 @@ function zhjCkPick(o, onBack) {
     }).sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'zh')); },
     renderRow: rowOf,
     onPick: id => zhjCkQty(o, id, refresh),
-    footer: { html: footHtml(), onDone: () => { pw = null; if (onBack) onBack(); } }
+    footer: { html: footHtml, onDone: () => { pw = null; if (onBack) onBack(); } }
   });
-  const sw = pw.querySelector('#ckZero');
-  if (sw) sw.onclick = () => {
-    if (!KW) return;
+  // 选类别 / 展开类别面板会整页重绘，#ckZero 是新元素，绑在旧元素上的 onclick 会跟着丢。
+  // 事件委托绑在 pw 上，重绘多少次都有效。
+  pw.addEventListener('click', e => {
+    const sw = e.target.closest('#ckZero');
+    if (!sw || !KW) return;
     KW.zero = !KW.zero;
     sw.classList.toggle('on', KW.zero);
     if (pw._redraw) pw._redraw();
-  };
+  });
   return pw;
 }
 // 数量弹窗（图3）
@@ -10723,7 +10725,7 @@ function zhjPickPage({ title, placeholder, rows, renderRow, onPick, onAdd, right
         <div class="it ${!kw.cat ? 'on' : ''}" data-cat="">全部类别</div>
         ${catList.map(c => `<div class="it ${kw.cat === c ? 'on' : ''}" data-cat="${esc(c)}">${esc(c)}</div>`).join('')}
       </div>` : `<div class="zhj-pick-body">${bodyHtml(list)}</div>`}
-      ${footer ? footer.html : ''}
+      ${footer ? (typeof footer.html === 'function' ? footer.html() : footer.html) : ''}
       ${letterOf && !kw.catOpen ? `<div class="zhj-idx">${['#', ...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'].map(L => `<b data-jump="${L}">${L}</b>`).join('')}</div>` : ''}
     </div>
     ${filterOpen ? filterSheet.html(kw) : ''}`;
@@ -11481,8 +11483,11 @@ function zhjPickProduct(onPick, onAdd, opts = {}) {
         setTimeout(() => { try { if (p2 && p2._addById) p2._addById(rec.id); } catch (e) { } }, 300);
       });
     },
+    // ⚠ 必须传函数、不能传字符串：选品页点类别 / 展开类别面板会整页重绘（zhjPickPage.draw），
+    //   字符串只算了一次，重绘后底部又变回初始的 0 个 / 0.00，看着像购物车被清空了
+    //   （实际 cart 没丢，只是显示错了）。每次重绘都按当前 cart 重新算。
     footer: {
-      html: `<div class="zhj-pick-foot">
+      html: () => `<div class="zhj-pick-foot">
         <span class="cartico" id="pkCart">${ic('cart')}${cartCount() ? `<i>${cartCount()}</i>` : ''}</span>
         <span class="amt">合计金额：<b>${ymoney(calcTotal())}</b></span>
         <button id="pkDone">选好了</button>

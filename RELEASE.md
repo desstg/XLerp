@@ -1,6 +1,6 @@
-<!-- release-title: 单机版实时备份修复：改数据就触发 -->
+<!-- release-title: 手机选品页点类别后购物车不再归零 -->
 
-# XLerp 2.23.7
+# XLerp 2.23.8
 
 轻量级自托管进销存 / ERP，数据留在自己机器里，完全离线可用。
 
@@ -25,10 +25,10 @@
 
 | 平台 | 文件 | 说明 |
 |---|---|---|
-| Docker（AMD64） | `xlerp-2.23.7-docker-amd64.tar.gz` | 群晖、威联通、Unraid、绿联、极空间、飞牛等 x86 NAS |
-| Docker（ARM64） | `xlerp-2.23.7-docker-arm64.tar.gz` | 树莓派、ARM 架构 NAS |
-| Windows | `xlerp-2.23.7-windows-x64-setup.exe` | Windows 10 / 11 64 位，双击安装，自带 Node.js |
-| Android | `xlerp-2.23.7-android.apk` | Android 7.0 及以上 |
+| Docker（AMD64） | `xlerp-2.23.8-docker-amd64.tar.gz` | 群晖、威联通、Unraid、绿联、极空间、飞牛等 x86 NAS |
+| Docker（ARM64） | `xlerp-2.23.8-docker-arm64.tar.gz` | 树莓派、ARM 架构 NAS |
+| Windows | `xlerp-2.23.8-windows-x64-setup.exe` | Windows 10 / 11 64 位，双击安装，自带 Node.js |
+| Android | `xlerp-2.23.8-android.apk` | Android 7.0 及以上 |
 
 在线拉取镜像：`desstg/xlerp:latest`（amd64 + arm64 多架构）
 
@@ -70,7 +70,7 @@ services:
 **国内拉不动 Docker Hub** 时用离线镜像包：
 
 ```bash
-docker load -i xlerp-2.23.7-docker-amd64.tar.gz
+docker load -i xlerp-2.23.8-docker-amd64.tar.gz
 docker run -d --name xlerp --restart unless-stopped \
   -p 8686:8686 -v ./xlerp-data:/data \
   -e XERP_ADMIN_PASSWORD=你的初始密码 \
@@ -79,7 +79,7 @@ docker run -d --name xlerp --restart unless-stopped \
 
 ## Windows 安装
 
-双击 `xlerp-2.23.7-windows-x64-setup.exe`，向导第一步选运行模式（服务器 / 客户端），再设端口（默认 8686）、管理员密码、数据目录。
+双击 `xlerp-2.23.8-windows-x64-setup.exe`，向导第一步选运行模式（服务器 / 客户端），再设端口（默认 8686）、管理员密码、数据目录。
 
 装完桌面和开始菜单都有 **小林进销存**，点开就是程序自己的窗口（不是浏览器标签页）。
 
@@ -92,7 +92,7 @@ docker run -d --name xlerp --restart unless-stopped \
 
 ## Android 安装
 
-安装 `xlerp-2.23.7-android.apk`，手机连上和服务端同一个 Wi-Fi，首次打开填服务端地址，或点「自动查找」扫描局域网。
+安装 `xlerp-2.23.8-android.apk`，手机连上和服务端同一个 Wi-Fi，首次打开填服务端地址，或点「自动查找」扫描局域网。
 
 - 右下角扫码按钮支持 EAN-13/8、UPC、Code 128/39/93、ITF、Codabar、QR、Data Matrix
 - 扫到的码会填进当前输入框并自动回车，开出入库单、盘点、搜索都能用
@@ -100,7 +100,45 @@ docker run -d --name xlerp --restart unless-stopped \
 
 > **签名说明**：本版起使用正式密钥签名，可正常覆盖升级。如果你装过 2.20.4 的早期测试包（临时证书签的），需要先卸载再装。
 
-## 本版更新（2.23.7）
+## 本版更新（2.23.8）
+
+**手机端选品页：点类别后购物车不再“归零”**
+
+### 问题
+
+开销售单（以及进货单、销售退货单、采购退货单）时，选好一个商品加进购物车，底部显示「1」和合计金额；
+接着点类别准备选第二个商品，底部突然变回 0 个 / 0.00，看起来像购物车被清空了。
+
+### 原因
+
+`zhjPickProduct` 传给 `zhjPickPage` 的 `footer.html` 是一段**字符串**，在打开选品页时只计算了一次。
+点类别、展开类别面板时 `zhjPickPage.draw()` 会重绘整页 `innerHTML`，底部栏跟着换回最初那段静态 HTML，
+所以角标和合计归零。购物车 `cart` 数组本身没丢，只是显示错了。
+
+### 修法
+
+- `zhjPickPage` 渲染页脚时支持函数：每次重绘都重新取值
+- `zhjPickProduct` 的 `footer.html` 改为函数，按当前 `cartCount()` / `calcTotal()` 现算
+- 盘点选品页 `zhjCkPick` 是同一个坑：`html: footHtml()` → `html: footHtml`
+
+### 顺带修复
+
+盘点选品页选过类别后，右上角「零库存」开关点了没反应（整页重绘后新按钮没有绑定事件）——
+改为把点击事件委托绑在容器上，重绘多少次都有效。
+
+### 影响范围
+
+销售单、进货单、销售退货单、采购退货单四类手机端开单共用同一个选品页，一处修复四类都生效；
+盘点选品页同步修复。桌面端布局未改动。
+
+### 验证
+
+390×844 手机尺寸，Edge 无头浏览器跑与安装包同一份构建产物：
+四类单据 + 盘点选品共 **57 项断言全部通过** —— 加购、展开类别、选中类别、切换类别、再加购、
+购物车清单、「选好了」回写开单页；盘点录入实盘数后角标 / 盈亏金额在类别切换后保持不变。
+
+> **升级提示**：覆盖安装即可，不动数据。
+## 上版更新（2.23.7）
 
 **手机单机版：实时备份终于真的会触发了**
 
