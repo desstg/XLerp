@@ -10,7 +10,7 @@
  *   - 不含 HTTP 服务、日志文件、远程访问、快递鸟、消息推送、演示数据
  * 业务规则（库存、批次、成本、单据状态机、权限）与服务器版完全一致。
  */
-const VERSION = '2.23.8';
+const VERSION = '2.23.9';
 const argv = [];
 const arg = (name, def) => def;
 
@@ -4341,7 +4341,7 @@ route('GET', '/api/settings/notify/preview', () => notifyText(), { admin: true }
 // 打印模板：每种单据一份（标题、抬头、表头项目、明细列的显示 / 顺序 / 名称、签字栏、底部说明、字号），所有用户共用
 const PRINT_KINDS = { in: '入库单', out: '出库单', transfer: '调拨单', sales: '销售单', purchase: '采购单', salesReturn: '销售退货单', purchaseReturn: '采购退货单' };
 const PRINT_COLS = ['idx', 'sku', 'barcode', 'name', 'spec', 'unit', 'qty', 'price', 'amount', 'batch', 'note'];
-const PRINT_META = ['no', 'type', 'date', 'party', 'wh', 'handler', 'contact', 'address', 'express', 'project'];
+const PRINT_META = ['no', 'type', 'date', 'party', 'wh', 'handler', 'contact', 'phone', 'address', 'express', 'project'];
 function cleanTpl(t) {
   if (!t || typeof t !== 'object') return null;
   const cols = (Array.isArray(t.cols) ? t.cols : []).filter((c, i, a) => c && PRINT_COLS.includes(c.k) && a.findIndex(x => x && x.k === c.k) === i)

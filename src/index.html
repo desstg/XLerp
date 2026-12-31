@@ -5834,15 +5834,15 @@ const PRINT_ONLY = {a4l:['A4 横向', 'A4 landscape', 0]};
 /* ---------- 单据打印：入库 / 出库 / 调拨 / 销售 / 采购单共用一套排版，样式在 系统设置 → 打印模板 里调整 ---------- */
 const SLIP_COLS = {idx:'序号', sku:'商品编码', barcode:'条码', name:'商品名称', spec:'规格型号', unit:'单位', qty:'数量', price:'单价', amount:'金额', batch:'批次', regNo:'注册证号', regHolder:'注册人', manufacturer:'生产厂家', expiry:'失效日期', note:'备注'};
 const PRINT_FONTS = {song:"'SimSun','Songti SC','Microsoft YaHei',serif", hei:"'Microsoft YaHei','PingFang SC',sans-serif", kai:"'KaiTi','STKaiti',serif"};
-const SLIP_META = {no:'单号', type:'类型', date:'日期', party:'往来单位', contact:'联系人', address:'地址', wh:'仓库', handler:'经手人', express:'快递', project:'项目'};
+const SLIP_META = {no:'单号', type:'类型', date:'日期', party:'往来单位', contact:'联系人', phone:'电话', address:'地址', wh:'仓库', handler:'经手人', express:'快递', project:'项目'};
 const SLIP_KINDS = {
   in:{name:'入库单', meta:['no', 'type', 'date', 'party', 'project', 'wh', 'handler'], party:'供货单位', signs:'制单，经手，仓管，送货人'},
   out:{name:'出库单', meta:['no', 'type', 'date', 'party', 'project', 'address', 'express', 'wh', 'handler'], party:'领用 / 收货单位', signs:'制单，经手，仓管，领用 / 收货人'},
   transfer:{name:'调拨单', meta:['no', 'date', 'wh', 'handler'], signs:'制单，调出仓管，调入仓管，经手', price:'成本单价', amount:'成本金额'},
-  sales:{name:'销售单', meta:['no', 'date', 'party', 'contact', 'address', 'wh', 'express'], party:'客户', signs:'制单，审核，发货，客户签收'},
-  purchase:{name:'采购单', meta:['no', 'date', 'party', 'contact', 'wh'], party:'供应商', signs:'制单，审核，收货'},
-  salesReturn:{name:'销售退货单', meta:['no', 'date', 'party', 'contact', 'wh'], party:'客户', signs:'制单，审核，收货，客户'},
-  purchaseReturn:{name:'采购退货单', meta:['no', 'date', 'party', 'contact', 'address', 'wh'], party:'供应商', signs:'制单，审核，发货，供应商签收'}
+  sales:{name:'销售单', meta:['no', 'date', 'party', 'contact', 'phone', 'address', 'wh', 'express'], party:'客户', signs:'制单，审核，发货，客户签收'},
+  purchase:{name:'采购单', meta:['no', 'date', 'party', 'contact', 'phone', 'wh'], party:'供应商', signs:'制单，审核，收货'},
+  salesReturn:{name:'销售退货单', meta:['no', 'date', 'party', 'contact', 'phone', 'wh'], party:'客户', signs:'制单，审核，收货，客户'},
+  purchaseReturn:{name:'采购退货单', meta:['no', 'date', 'party', 'contact', 'phone', 'address', 'wh'], party:'供应商', signs:'制单，审核，发货，供应商签收'}
 };
 const colLabel = (K, c) => c.label || (c.k === 'price' && K.price) || (c.k === 'amount' && K.amount) || SLIP_COLS[c.k];
 // 当前生效的模板：保存过的设置 + 默认值；以后新增的列补在后面（默认不打印）
@@ -5864,14 +5864,15 @@ function slipData(kind, o) {
     items:o.items.map(i => row(i, (i.cost || 0) * (i.rate || 1))), creator:o.creator, handler:o.handler, remark:o.remark, voided, stamp};
   if (ORD[kind]) {
     const C = ORD[kind], party = o._party || byId(db[C.party], o[C.partyKey]) || {};
-    return {meta:{no:o.no, date:o.date, party:[K.party, party.name || ''], contact:[party.contact, party.phone].filter(Boolean).join(' '), address:kind === 'sales' ? (o.address || party.address || '') : (party.address || ''), wh:o.wh && multiWh() ? whName(o.wh) : '', express:kind === 'sales' ? shipText('sales', o.id) : ''},
+    // 联系人和电话去掉所有空白再打印（智慧记导入的号码常带 3-4-4 空格、联系人名里也有空格）；只改显示，不改库里的原值
+    return {meta:{no:o.no, date:o.date, party:[K.party, party.name || ''], contact:String(party.contact || '').replace(/\s+/g, ''), phone:String(party.phone || '').replace(/\s+/g, ''), address:kind === 'sales' ? (o.address || party.address || '') : (party.address || ''), wh:o.wh && multiWh() ? whName(o.wh) : '', express:kind === 'sales' ? shipText('sales', o.id) : ''},
       items:o.items.map(i => row(i, linePrice(i))), creator:o.creator, handler:'', remark:o.remark, voided:o.status === '已作废' ? '作废：' : '', stamp:o.status === '已作废' ? '作废' : '', discount:o.discount || 0};
   }
   return {meta:{no:o.no, type:o.type, date:o.date, party:[K.party, o.party || ''], project:o.project || '', wh:multiWh() || (o.wh && o.wh !== META.defaultWh) ? whName(o.wh) : '', handler:o.handler,
     address:o.address || '', express:o.dir === 'out' && o.id ? shipText('out', o.id) : ''},
     items:o.items.map(i => saleItem(estItem(o, i))).map(i => row(i, linePrice(i))), creator:o.creator, handler:o.handler, remark:o.remark, voided, stamp, approver:o.status === '正常' ? o.approver || '' : ''};
 }
-function slipRender(kind, o, {showMoney, minRows = 0, tpl = slipTpl(kind)} = {}) {
+function slipRender(kind, o, {showMoney, tpl = slipTpl(kind)} = {}) {
   const K = SLIP_KINDS[kind], d = slipData(kind, o), hasBatch = d.items.some(i => i.batch);
   const batchInNote = hasBatch && !tpl.cols.some(c => c.on && c.k === 'batch');  // 没有单独的批次列时，批次写进备注
   const blankCol = k => k === 'spec' ? d.items.every(i => !i.p.spec)
@@ -5888,8 +5889,8 @@ function slipRender(kind, o, {showMoney, minRows = 0, tpl = slipTpl(kind)} = {})
     price:(+it.price || 0).toFixed(2), amount:it.amount.toFixed(2), batch:esc(it.batch), regNo:esc(it.regNo), regHolder:esc(it.regHolder), manufacturer:esc(it.manufacturer), expiry:esc(it.expiry),
     note:esc(batchInNote ? [it.batch && '批次 ' + it.batch, it.note].filter(Boolean).join('；') : it.note)})[k];
   const colStyle = c => [c.w ? `width:${c.w}mm` : '', `text-align:${c.al || (c.k === 'idx' || c.k === 'unit' ? 'center' : ['qty', 'price', 'amount'].includes(c.k) ? 'right' : 'left')}`].join(';');
+  // 普通打印只输出真实明细，不补空行（照 x.erp：只有预印纸套打才按纸张位置补行，本项目没有套打）
   const rows = d.items.map((it, n) => `<tr>${cols.map(c => `<td style="${colStyle(c)}">${val(c.k, it, n)}</td>`).join('')}</tr>`);
-  for (let k = rows.length; k < minRows; k++) rows.push(`<tr>${'<td>&nbsp;</td>'.repeat(cols.length)}</tr>`);
   const amt = sum(d.items, i => i.amount), first = cols.findIndex(c => c.k === 'qty' || c.k === 'amount');
   const total = first < 0 ? '' : `<tr>${first ? `<td colspan="${first}" class="r"><b>合计</b></td>` : ''}${cols.slice(first).map(c => `<td class="r" style="${colStyle(c)}">${c.k === 'qty' ? `<b>${sum(d.items, i => i.qty)}</b>` : c.k === 'amount' ? `<b>${amt.toFixed(2)}</b>` : ''}</td>`).join('')}</tr>`;
   const meta = K.meta.filter(k => tpl.meta[k]).map(k => {
@@ -5985,7 +5986,7 @@ async function docPrint(id) {
   const paper = slipTpl(o.dir).paper || prefs.paper || 'a4', showMoney = canMoney() && prefs.slipMoney !== false;
   let n = (o.printCount || 0) + 1;
   try { n = (await api('POST', `/api/stockdocs/${id}/print`, {})).printCount; o.printCount = n; } catch (e) { return toast(e.message, 'error'); }
-  printFrame(o.no, `<div class="page">${slipHtml(o, {showMoney, minRows:PAPERS[paper][2]})}${printFoot(o.dir, n)}</div>`, paper);
+  printFrame(o.no, `<div class="page">${slipHtml(o, {showMoney})}${printFoot(o.dir, n)}</div>`, paper);
 }
 function docView(id) {
   const o = byId(db.stockDocs, id); if (!o) return toast('单据不存在或无权查看', 'error');
@@ -9488,7 +9489,7 @@ function orderView(kind, id) {
 function orderPrint(kind, id) {
   const o = byId(db[ORD[kind].db], id); if (!o) return;
   const paper = (db.settings.printPrefs || {}).paper || slipTpl(kind).paper || prefs.paper || 'a4';
-  printFrame(o.no, `<div class="page">${slipRender(kind, o, {showMoney:true, minRows:PAPERS[paper][2]})}${printFoot(kind)}</div>`, paper);
+  printFrame(o.no, `<div class="page">${slipRender(kind, o, {showMoney:true})}${printFoot(kind)}</div>`, paper);
 }
 /* ---------- 打印设置（照智慧记） ---------- */
 function zhjPrintSetPage() {
@@ -15690,7 +15691,7 @@ function sampleDoc(kind) {
 function printTplPage(body) {
   const kind = SLIP_KINDS[ui.tplKind] ? ui.tplKind : 'out', K = SLIP_KINDS[kind], t = slipTpl(kind), cols = t.cols;
   // 预览和测试打印共用一个固定样张：客户名张三、示例单号、今天日期，避免每次看到的数据都不一样
-  const sample = { ...sampleDoc(kind), no: '示例单号', date: today(), remark: '测试打印样张', party: '张三', _party: { name: '张三', contact: '138 0000 0000', address: '广东省深圳市南山区示例路 1 号' } };
+  const sample = { ...sampleDoc(kind), no: '示例单号', date: today(), remark: '测试打印样张', party: '张三', _party: { name: '张三', contact: '张三', phone: '13800000000', address: '广东省深圳市南山区示例路 1 号' } };
   const saved = db.settings.printTpl || {};
   const tplList = (db.settings.printTplList || {})[kind] || [];
   const activeId = (db.settings.printTplActive || {})[kind] || '';
@@ -15759,12 +15760,11 @@ function printTplPage(body) {
   $('#tpSave').onclick = () => mutate('PUT', '/api/settings/print', { kind, id: activeId || undefined, name: activeName || undefined, tpl: read() }, K.name + '打印模板已保存');
   $('#tpTest').onclick = () => {
     const paper = $('#tpPaper').value || 'a4', tpl = read();
-    // 测试样张按真实打印的规则排版：同一套金额开关、同样补空行
+    // 测试样张按真实打印的规则排版：同一套金额开关，普通打印不补空行（与 x.erp 一致）
     const showMoney = canMoney() && prefs.slipMoney !== false;
-    const minRows = (PAPERS[paper] || PAPERS.a4)[2];
     // 页脚必须放在 .page 里面：.page 后面带强制分页，放外面会单独打出第二张纸
     const foot = tpl.printer ? `<div class="foot">打印人：${esc(ME.name)} · ${fmtTime(new Date())}</div>` : '';
-    printFrame(K.name + ' 测试样张', `<div class="page">${slipRender(kind, sample, { showMoney, minRows, tpl })}${foot}</div>`, paper);
+    printFrame(K.name + ' 测试样张', `<div class="page">${slipRender(kind, sample, { showMoney, tpl })}${foot}</div>`, paper);
   };
   $('#tpPick').onchange = async e => {
     const id = e.target.value, it = tplList.find(x => x.id === id);
